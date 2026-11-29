@@ -422,8 +422,9 @@ class MainActivity : ComponentActivity() {
             if (scheme != "http" && scheme != "https") return null
             val host = tab.pageHost
             if (Prefs.isSiteAllowed(host)) return null
-            // YouTube では、広告の処理は専用のスクリプトに任せる。YouTube 自身の通信まで止めると、再生開始が遅れる原因になる
-            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host) && YoutubeAds.isYoutubeOwned(request.url.host)) return null
+            // YouTube では、通常の広告ブロック(通信の遮断)は使わず、広告の処理を専用のスクリプトに任せる。
+            // 両方を重ねると、YouTube が広告の通信の失敗を検知して再生開始が遅れる
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return null
             if (AdBlocker.shouldBlock(request.url.toString(), host, guessType(request))) {
                 tab.blocked.incrementAndGet()
                 if (tab.blockedLog.size < 300) tab.blockedLog.add(request.url.toString())
@@ -722,7 +723,8 @@ class MainActivity : ComponentActivity() {
         })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)
-            val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
+            val label = if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) "YouTube は専用の広告対策を使用中(通常の広告ブロックは停止)"
+            else if (!Prefs.adBlock) "広告ブロックは設定でオフです"
             else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
             else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
             items.add(label to {
