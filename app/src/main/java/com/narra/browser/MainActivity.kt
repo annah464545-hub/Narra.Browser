@@ -60,6 +60,7 @@ class BrowserTab(val id: Int, var url: String) {
     var desktop = false
     @Volatile var pageHost: String? = null
     val blocked = AtomicInteger(0)
+    val blockedLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())
     val handles = ArrayList<ScriptHandler>()
 }
 
@@ -368,8 +369,8 @@ class MainActivity : ComponentActivity() {
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
         }
-        if (Prefs.youtubeAdBlock) {
-            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.JS, YoutubeAds.ORIGINS)) } catch (_: Exception) { }
+        if (Prefs.youtubeMode != 0) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.js(Prefs.youtubeMode), YoutubeAds.ORIGINS)) } catch (_: Exception) { }
         }
         for (s in UserScripts.all()) {
             if (!s.enabled) continue
@@ -421,8 +422,11 @@ class MainActivity : ComponentActivity() {
             if (scheme != "http" && scheme != "https") return null
             val host = tab.pageHost
             if (Prefs.isSiteAllowed(host)) return null
+            // YouTube では、広告の処理は専用のスクリプトに任せる。YouTube 自身の通信まで止めると、再生開始が遅れる原因になる
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host) && YoutubeAds.isYoutubeOwned(request.url.host)) return null
             if (AdBlocker.shouldBlock(request.url.toString(), host, guessType(request))) {
                 tab.blocked.incrementAndGet()
+                if (tab.blockedLog.size < 300) tab.blockedLog.add(request.url.toString())
                 return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
             return null
@@ -456,9 +460,10 @@ class MainActivity : ComponentActivity() {
             tab.progress = 0
             if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
             tab.blocked.set(0)
+            tab.blockedLog.clear()
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
-                if (Prefs.youtubeAdBlock && YoutubeAds.isYoutubeHost(tab.pageHost)) view.evaluateJavascript(YoutubeAds.JS, null)
+                if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(tab.pageHost)) view.evaluateJavascript(YoutubeAds.js(Prefs.youtubeMode), null)
                 for (s in UserScripts.all()) if (s.enabled) view.evaluateJavascript(UserScripts.wrapper(s), null)
             }
             if (isCurrent(tab)) updateBar()
@@ -496,11 +501,19 @@ class MainActivity : ComponentActivity() {
     private fun applyCosmetic(view: WebView, tab: BrowserTab) {
         if (!Prefs.adBlock || Prefs.isSiteAllowed(tab.pageHost)) return
         val host = tab.pageHost ?: return
+        if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return   // YouTube は専用の CSS を使う(大量のセレクタで画面が重くなるのを避ける)
         val js = AdBlocker.cosmeticJs(host) ?: return
         view.evaluateJavascript(js, null)
     }
 
     private inner class BrowserChrome(val tab: BrowserTab) : WebChromeClient() {
+        /** 動画の読み込み中に出る、灰色の背景に黒い再生マークの画像を、真っ黒な画像に置き換える */
+        override fun getDefaultVideoPoster(): Bitmap? {
+            val b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.BLACK)
+            return b
+        }
+
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             tab.progress = newProgress
             if (isCurrent(tab)) updateBar()
@@ -715,12 +728,22 @@ class MainActivity : ComponentActivity() {
             items.add(label to {
                 if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
             })
+            items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
         }
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun showBlockedLog(t: BrowserTab) {
+        val list = synchronized(t.blockedLog) { ArrayList(t.blockedLog) }
+        val text = if (list.isEmpty()) "このページでブロックした通信はありません" else list.joinToString("\n")
+        AlertDialog.Builder(this).setTitle("ブロックした通信 ${list.size} 件")
+            .setMessage(text.take(6000))
+            .setPositiveButton("閉じる", null)
+            .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
     }
 
     private fun showBookmarks() {

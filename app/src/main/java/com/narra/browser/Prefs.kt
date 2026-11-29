@@ -23,9 +23,10 @@ object Prefs {
     var deAmp: Boolean
         get() = sp.getBoolean("deamp", true)
         set(v) { sp.edit().putBoolean("deamp", v).apply() }
-    var youtubeAdBlock: Boolean
-        get() = sp.getBoolean("yt_adblock", true)
-        set(v) { sp.edit().putBoolean("yt_adblock", v).apply() }
+    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去 */
+    var youtubeMode: Int
+        get() = sp.getInt("yt_mode", 1)
+        set(v) { sp.edit().putInt("yt_mode", v).apply() }
     var blockThirdPartyCookies: Boolean
         get() = sp.getBoolean("block3pc", false)
         set(v) { sp.edit().putBoolean("block3pc", v).apply() }

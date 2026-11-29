@@ -27,10 +27,6 @@
 ||popin.cc^$third-party
 ||impact-ad.jp^$third-party
 ||yads.c.yimg.jp^
-! YouTube(広告の計測・追加読み込みの通信)
-||youtube.com/api/stats/ads
-||youtube.com/pagead/
-||youtube.com/get_midroll_
 /adframe.
 /banner_ads/
 ##.adsbygoogle
