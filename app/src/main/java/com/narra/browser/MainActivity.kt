@@ -46,6 +46,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
@@ -266,15 +268,59 @@ class MainActivity : ComponentActivity() {
     private fun loadFromBox(text: String) { loadUrl(toUrl(text)) }
 
     // ------------------------------------------------------------------ WebView
-    private fun mobileUa(): String {
+    private fun defaultUaString(): String {
         if (defaultUa.isEmpty()) defaultUa = WebSettings.getDefaultUserAgent(this)
-        return defaultUa.replace("; wv", "").replace(" Version/4.0", "")
+        return defaultUa
     }
 
-    private fun desktopUa(): String =
-        mobileUa().replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
+    private fun mobileUa(): String = defaultUaString().replace("; wv", "").replace(" Version/4.0", "")
 
-    private fun applyUa(t: BrowserTab) { t.webView?.settings?.userAgentString = if (t.desktop) desktopUa() else mobileUa() }
+    /** この端末の WebView(Chromium)のバージョン。PC 用の UA・Client Hints・JS のすべてで同じ値を使い、食い違いを無くす */
+    private fun chromeFullVersion(): String =
+        Regex("Chrome/([0-9.]+)").find(defaultUaString())?.groupValues?.get(1) ?: "131.0.0.0"
+
+    private fun desktopUa(): String =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + chromeFullVersion() + " Safari/537.36"
+
+    /** UA 文字列と、HTTP ヘッダの Client Hints(Sec-CH-UA-Platform など)の両方を、タブの PC/スマホ設定に合わせる */
+    private fun applyUa(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.settings.userAgentString = if (t.desktop) desktopUa() else mobileUa()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            try {
+                val md = if (t.desktop) {
+                    val full = chromeFullVersion()
+                    val major = full.substringBefore('.')
+                    fun brand(b: String, major: String, full: String) =
+                        UserAgentMetadata.BrandVersion.Builder().setBrand(b).setMajorVersion(major).setFullVersion(full).build()
+                    UserAgentMetadata.Builder()
+                        .setBrandVersionList(listOf(
+                            brand("Chromium", major, full),
+                            brand("Google Chrome", major, full),
+                            brand("Not_A Brand", "24", "24.0.0.0")
+                        ))
+                        .setFullVersion(full)
+                        .setPlatform("Windows")
+                        .setPlatformVersion("15.0.0")
+                        .setMobile(false)
+                        .setModel("")
+                        .setArchitecture("x86")
+                        .setBitness(64)
+                        .setWow64(false)
+                        .build()
+                } else {
+                    UserAgentMetadata.Builder().build()   // 標準に戻す
+                }
+                WebSettingsCompat.setUserAgentMetadata(wv.settings, md)
+            } catch (_: Exception) { }
+        }
+    }
+
+    /** PC モードのときに、ページの読み込み前に差し込む JavaScript(navigator の偽装と、画面幅 1280px の指定) */
+    private fun desktopJs(): String {
+        val full = chromeFullVersion()
+        return DESKTOP_JS.replace("@@FULL@@", full).replace("@@MAJOR@@", full.substringBefore('.'))
+    }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createWebView(t: BrowserTab): WebView {
@@ -296,7 +342,8 @@ class MainActivity : ComponentActivity() {
             allowFileAccess = false
             allowContentAccess = false
         }
-        wv.settings.userAgentString = if (t.desktop) desktopUa() else mobileUa()
+        t.webView = wv
+        applyUa(t)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
@@ -318,6 +365,9 @@ class MainActivity : ComponentActivity() {
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
         } catch (_: Exception) { }
+        if (t.desktop) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
+        }
         for (s in UserScripts.all()) {
             if (!s.enabled) continue
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
@@ -404,6 +454,7 @@ class MainActivity : ComponentActivity() {
             if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
             tab.blocked.set(0)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
                 for (s in UserScripts.all()) if (s.enabled) view.evaluateJavascript(UserScripts.wrapper(s), null)
             }
             if (isCurrent(tab)) updateBar()
@@ -650,7 +701,7 @@ class MainActivity : ComponentActivity() {
         items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
             t.desktop = !t.desktop
             applyUa(t)
-            t.webView?.reload()
+            t.webView?.let { installScripts(t, it); it.reload() }
         })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)
@@ -694,6 +745,35 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val DESKTOP_JS = """
+(function(){
+function def(o,k,g){ try{ Object.defineProperty(o,k,{get:g,configurable:true}); }catch(e){} }
+try{
+  var NP = window.Navigator && Navigator.prototype;
+  if(NP){
+    def(NP,'platform',function(){ return 'Win32'; });
+    def(NP,'maxTouchPoints',function(){ return 0; });
+    var brands=[{brand:'Chromium',version:'@@MAJOR@@'},{brand:'Google Chrome',version:'@@MAJOR@@'},{brand:'Not_A Brand',version:'24'}];
+    var fullList=[{brand:'Chromium',version:'@@FULL@@'},{brand:'Google Chrome',version:'@@FULL@@'},{brand:'Not_A Brand',version:'24.0.0.0'}];
+    var uad={brands:brands,mobile:false,platform:'Windows',
+      getHighEntropyValues:function(h){ return Promise.resolve({brands:brands,mobile:false,platform:'Windows',platformVersion:'15.0.0',architecture:'x86',bitness:'64',model:'',uaFullVersion:'@@FULL@@',fullVersionList:fullList,wow64:false}); },
+      toJSON:function(){ return {brands:brands,mobile:false,platform:'Windows'}; }};
+    def(NP,'userAgentData',function(){ return uad; });
+  }
+}catch(e){}
+try{
+  function fix(){
+    var m=document.querySelector('meta[name=viewport]');
+    if(!m){ if(!document.head) return; m=document.createElement('meta'); m.setAttribute('name','viewport'); document.head.appendChild(m); }
+    if(m.getAttribute('content')!=='width=1280') m.setAttribute('content','width=1280');
+  }
+  var mo=new MutationObserver(fix);
+  mo.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
+  document.addEventListener('DOMContentLoaded',fix);
+  window.addEventListener('load',function(){ fix(); setTimeout(function(){ mo.disconnect(); },3000); });
+}catch(e){}
+})();
+"""
         private const val DEAMP_JS = "(function(){try{var h=document.documentElement;" +
             "if(h&&(h.hasAttribute('amp')||h.hasAttribute('\\u26a1'))){var c=document.querySelector('link[rel=\"canonical\"]');" +
             "if(c&&c.href&&c.href!==location.href&&!/^https?:\\/\\/(www\\.)?google\\./.test(location.href)){location.replace(c.href);}}}catch(e){}})();"
