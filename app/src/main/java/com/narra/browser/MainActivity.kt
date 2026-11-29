@@ -368,6 +368,9 @@ class MainActivity : ComponentActivity() {
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
         }
+        if (Prefs.youtubeAdBlock) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.JS, YoutubeAds.ORIGINS)) } catch (_: Exception) { }
+        }
         for (s in UserScripts.all()) {
             if (!s.enabled) continue
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
@@ -455,6 +458,7 @@ class MainActivity : ComponentActivity() {
             tab.blocked.set(0)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
+                if (Prefs.youtubeAdBlock && YoutubeAds.isYoutubeHost(tab.pageHost)) view.evaluateJavascript(YoutubeAds.JS, null)
                 for (s in UserScripts.all()) if (s.enabled) view.evaluateJavascript(UserScripts.wrapper(s), null)
             }
             if (isCurrent(tab)) updateBar()

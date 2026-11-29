@@ -101,6 +101,7 @@ class SettingsActivity : Activity() {
         switchRow("広告ブロック", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
+        switchRow("YouTube の広告を除去(実験的)", "動画の広告データの除去・広告枠の非表示・広告の自動スキップ。YouTube の仕様変更で効かなくなることがあります。変更後はページの再読み込みが必要です", Prefs.youtubeAdBlock) { Prefs.youtubeAdBlock = it }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
 
         header("広告ブロックのフィルター")
@@ -137,7 +138,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.0.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.0.2 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun updateFilters() {

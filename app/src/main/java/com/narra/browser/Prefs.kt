@@ -23,6 +23,9 @@ object Prefs {
     var deAmp: Boolean
         get() = sp.getBoolean("deamp", true)
         set(v) { sp.edit().putBoolean("deamp", v).apply() }
+    var youtubeAdBlock: Boolean
+        get() = sp.getBoolean("yt_adblock", true)
+        set(v) { sp.edit().putBoolean("yt_adblock", v).apply() }
     var blockThirdPartyCookies: Boolean
         get() = sp.getBoolean("block3pc", false)
         set(v) { sp.edit().putBoolean("block3pc", v).apply() }
