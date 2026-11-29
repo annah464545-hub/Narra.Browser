@@ -1,0 +1,114 @@
+package com.narra.browser
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 設定・ブックマーク・履歴・タブの保存 */
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    fun init(ctx: Context) {
+        sp = ctx.applicationContext.getSharedPreferences("narra_browser", Context.MODE_PRIVATE)
+    }
+
+    var adBlock: Boolean
+        get() = sp.getBoolean("adblock", true)
+        set(v) { sp.edit().putBoolean("adblock", v).apply() }
+    var trackingRemoval: Boolean
+        get() = sp.getBoolean("tracking", true)
+        set(v) { sp.edit().putBoolean("tracking", v).apply() }
+    var deAmp: Boolean
+        get() = sp.getBoolean("deamp", true)
+        set(v) { sp.edit().putBoolean("deamp", v).apply() }
+    var blockThirdPartyCookies: Boolean
+        get() = sp.getBoolean("block3pc", false)
+        set(v) { sp.edit().putBoolean("block3pc", v).apply() }
+    var homepage: String
+        get() = sp.getString("home", "https://www.google.com/") ?: "https://www.google.com/"
+        set(v) { sp.edit().putString("home", v).apply() }
+    var searchEngine: Int
+        get() = sp.getInt("engine", 0)
+        set(v) { sp.edit().putInt("engine", v).apply() }
+    var filtersUpdated: Long
+        get() = sp.getLong("filters_updated", 0L)
+        set(v) { sp.edit().putLong("filters_updated", v).apply() }
+
+    val engines = listOf(
+        "Google" to "https://www.google.com/search?q=%s",
+        "DuckDuckGo" to "https://duckduckgo.com/?q=%s",
+        "Bing" to "https://www.bing.com/search?q=%s",
+        "Yahoo! JAPAN" to "https://search.yahoo.co.jp/search?p=%s"
+    )
+
+    fun searchUrl(q: String): String =
+        engines[searchEngine.coerceIn(0, engines.size - 1)].second.replace("%s", Uri.encode(q))
+
+    // ---- サイトごとの広告ブロック除外 ----
+    fun isSiteAllowed(host: String?): Boolean =
+        host != null && (sp.getStringSet("allow_hosts", emptySet()) ?: emptySet()).contains(host)
+
+    fun toggleSiteAllowed(host: String): Boolean {
+        val set = HashSet(sp.getStringSet("allow_hosts", emptySet()) ?: emptySet())
+        val nowAllowed = if (set.contains(host)) { set.remove(host); false } else { set.add(host); true }
+        sp.edit().putStringSet("allow_hosts", set).apply()
+        return nowAllowed
+    }
+
+    // ---- ブックマーク・履歴 ----
+    data class Entry(val title: String, val url: String, val time: Long = 0L)
+
+    private fun readList(key: String): MutableList<Entry> {
+        val out = ArrayList<Entry>()
+        try {
+            val a = JSONArray(sp.getString(key, "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Entry(o.optString("t"), o.optString("u"), o.optLong("d")))
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    private fun writeList(key: String, list: List<Entry>) {
+        val a = JSONArray()
+        for (e in list) a.put(JSONObject().put("t", e.title).put("u", e.url).put("d", e.time))
+        sp.edit().putString(key, a.toString()).apply()
+    }
+
+    fun bookmarks(): MutableList<Entry> = readList("bookmarks")
+    fun isBookmarked(url: String) = bookmarks().any { it.url == url }
+    fun addBookmark(title: String, url: String) {
+        val l = bookmarks()
+        if (l.none { it.url == url }) { l.add(0, Entry(title.ifEmpty { url }, url, System.currentTimeMillis())); writeList("bookmarks", l) }
+    }
+    fun removeBookmark(url: String) { writeList("bookmarks", bookmarks().filter { it.url != url }) }
+
+    fun history(): MutableList<Entry> = readList("history")
+    fun addHistory(title: String, url: String) {
+        val l = history()
+        val e = Entry(title.ifEmpty { url }, url, System.currentTimeMillis())
+        if (l.isNotEmpty() && l[0].url == url) l[0] = e else l.add(0, e)
+        while (l.size > 500) l.removeAt(l.size - 1)
+        writeList("history", l)
+    }
+    fun clearHistory() { sp.edit().remove("history").apply() }
+
+    // ---- タブの復元 ----
+    fun saveSession(urls: List<String>, cur: Int) {
+        val o = JSONObject().put("cur", cur).put("urls", JSONArray(urls))
+        sp.edit().putString("session", o.toString()).apply()
+    }
+
+    fun loadSession(): Pair<List<String>, Int>? {
+        return try {
+            val o = JSONObject(sp.getString("session", "") ?: return null)
+            val a = o.getJSONArray("urls")
+            val l = ArrayList<String>()
+            for (i in 0 until a.length()) l.add(a.getString(i))
+            if (l.isEmpty()) null else Pair(l, o.optInt("cur", 0))
+        } catch (_: Exception) { null }
+    }
+}

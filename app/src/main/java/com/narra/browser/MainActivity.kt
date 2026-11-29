@@ -1,0 +1,701 @@
+package com.narra.browser
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
+
+class BrowserTab(val id: Int, var url: String) {
+    var webView: WebView? = null
+    var title: String = ""
+    var progress: Int = 100
+    var desktop = false
+    @Volatile var pageHost: String? = null
+    val blocked = AtomicInteger(0)
+    val handles = ArrayList<ScriptHandler>()
+}
+
+class MainActivity : ComponentActivity() {
+    private val tabs = ArrayList<BrowserTab>()
+    private var cur = -1
+    private var nextId = 1
+
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var column: LinearLayout
+    private lateinit var content: FrameLayout
+    private lateinit var urlBox: EditText
+    private lateinit var progressBar: ProgressBar
+    private lateinit var reloadBtn: TextView
+    private lateinit var tabsBtn: TextView
+    private lateinit var backBtn: TextView
+    private lateinit var fwdBtn: TextView
+    private lateinit var fullscreenHost: FrameLayout
+
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val cb = fileCallback
+        fileCallback = null
+        cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
+    }
+
+    private var defaultUa = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun currentTab(): BrowserTab? = tabs.getOrNull(cur)
+    private fun isCurrent(t: BrowserTab) = currentTab() === t
+
+    // ------------------------------------------------------------------ 画面の組み立て
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        buildUi()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { handleBack() }
+        })
+
+        val session = Prefs.loadSession()
+        if (session != null) {
+            for (u in session.first) tabs.add(BrowserTab(nextId++, u))
+            selectTab(session.second.coerceIn(0, tabs.size - 1))
+        }
+        handleIntent(intent)
+        if (tabs.isEmpty()) openNewTab(Prefs.homepage)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        val data = i.data ?: return
+        if (i.action == Intent.ACTION_VIEW && (data.scheme == "http" || data.scheme == "https")) {
+            openNewTab(data.toString())
+            i.data = null
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun buildUi() {
+        rootFrame = FrameLayout(this)
+        rootFrame.setBackgroundColor(Color.BLACK)
+        column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setBackgroundColor(Ui.BAR)
+
+        // 上のバー: アドレス欄＋更新/停止
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(dp(8), dp(6), dp(4), dp(6))
+        urlBox = EditText(this)
+        urlBox.background = roundedBg(Ui.FIELD, 20)
+        urlBox.setTextColor(Ui.TEXT)
+        urlBox.setHintTextColor(Ui.SUB)
+        urlBox.hint = "検索または URL を入力"
+        urlBox.textSize = 14f
+        urlBox.setSingleLine(true)
+        urlBox.setSelectAllOnFocus(true)
+        urlBox.setPadding(dp(16), dp(8), dp(16), dp(8))
+        urlBox.imeOptions = EditorInfo.IME_ACTION_GO
+        urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        urlBox.setOnEditorActionListener { v, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                loadFromBox(v.text.toString())
+                v.clearFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                true
+            } else false
+        }
+        top.addView(urlBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        reloadBtn = flatButton("更新") {
+            val t = currentTab()
+            val wv = t?.webView
+            if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else wv.reload() }
+        }
+        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressBar.max = 100
+        progressBar.visibility = View.INVISIBLE
+        column.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+
+        content = FrameLayout(this)
+        content.setBackgroundColor(Color.WHITE)
+        column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 下のバー
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        backBtn = flatButton("戻る") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
+        fwdBtn = flatButton("進む") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }
+        val homeBtn = flatButton("ホーム") { loadUrl(Prefs.homepage) }
+        tabsBtn = flatButton("タブ 1") { showTabsDialog() }
+        val menuBtn = flatButton("メニュー") { showMenu() }
+        for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        rootFrame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fullscreenHost = FrameLayout(this)
+        fullscreenHost.setBackgroundColor(Color.BLACK)
+        fullscreenHost.visibility = View.GONE
+        rootFrame.addView(fullscreenHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(rootFrame)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            column.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+    }
+
+    // ------------------------------------------------------------------ タブ
+    private fun openNewTab(url: String, select: Boolean = true) {
+        val t = BrowserTab(nextId++, url)
+        tabs.add(t)
+        if (select) selectTab(tabs.size - 1) else updateBar()
+    }
+
+    private fun selectTab(i: Int) {
+        cur = i
+        val t = tabs[i]
+        ensureWebView(t)
+        content.removeAllViews()
+        val wv = t.webView!!
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        content.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        updateBar()
+    }
+
+    private fun closeTab(i: Int) {
+        val t = tabs.removeAt(i)
+        t.webView?.let { content.removeView(it); it.destroy() }
+        t.webView = null
+        if (tabs.isEmpty()) { cur = -1; openNewTab(Prefs.homepage); return }
+        val wasCurrent = i == cur
+        if (i < cur) cur--
+        if (wasCurrent) selectTab(minOf(i, tabs.size - 1)) else updateBar()
+    }
+
+    private fun ensureWebView(t: BrowserTab) {
+        if (t.webView != null) return
+        val wv = createWebView(t)
+        t.webView = wv
+        wv.loadUrl(t.url)
+    }
+
+    private fun updateBar() {
+        tabsBtn.text = "タブ ${tabs.size}"
+        val t = currentTab() ?: return
+        val wv = t.webView
+        if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
+        reloadBtn.text = if (t.progress < 100) "停止" else "更新"
+        progressBar.progress = t.progress
+        progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
+        backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
+        fwdBtn.alpha = if (wv != null && wv.canGoForward()) 1f else 0.4f
+    }
+
+    private fun loadUrl(url: String) {
+        val t = currentTab() ?: return
+        ensureWebView(t)
+        t.url = url
+        t.webView?.loadUrl(url)
+    }
+
+    private fun toUrl(input: String): String {
+        val t = input.trim()
+        if (t.isEmpty()) return Prefs.homepage
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*://.*").matches(t)) return t
+        if (t == "about:blank") return t
+        if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?(/.*)?").matches(t)) return "http://$t"
+        if (!t.contains(' ') && (t.contains('.') || t.startsWith("localhost")) && !t.endsWith(".")) return "https://$t"
+        return Prefs.searchUrl(t)
+    }
+
+    private fun loadFromBox(text: String) { loadUrl(toUrl(text)) }
+
+    // ------------------------------------------------------------------ WebView
+    private fun mobileUa(): String {
+        if (defaultUa.isEmpty()) defaultUa = WebSettings.getDefaultUserAgent(this)
+        return defaultUa.replace("; wv", "").replace(" Version/4.0", "")
+    }
+
+    private fun desktopUa(): String =
+        mobileUa().replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
+
+    private fun applyUa(t: BrowserTab) { t.webView?.settings?.userAgentString = if (t.desktop) desktopUa() else mobileUa() }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun createWebView(t: BrowserTab): WebView {
+        val wv = WebView(this)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        wv.settings.userAgentString = if (t.desktop) desktopUa() else mobileUa()
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
+        wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
+        wv.webViewClient = BrowserClient(t)
+        wv.webChromeClient = BrowserChrome(t)
+        wv.setDownloadListener { url, ua, cd, mime, _ ->
+            if (url.substringBefore('?').lowercase().endsWith(".user.js")) UserScriptUi.installFromUrl(this, url)
+            else enqueueDownload(url, ua, cd, mime)
+        }
+        wv.setOnLongClickListener { onLongPress(wv) }
+        installScripts(t, wv)
+        return wv
+    }
+
+    private fun installScripts(t: BrowserTab, wv: WebView) {
+        for (h in t.handles) { try { h.remove() } catch (_: Exception) { } }
+        t.handles.clear()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        try {
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
+        } catch (_: Exception) { }
+        for (s in UserScripts.all()) {
+            if (!s.enabled) continue
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        for (t in tabs) {
+            val wv = t.webView ?: continue
+            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
+            installScripts(t, wv)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+        Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
+    }
+
+    override fun onDestroy() {
+        for (t in tabs) { t.webView?.destroy(); t.webView = null }
+        super.onDestroy()
+    }
+
+    private fun guessType(r: WebResourceRequest): Int {
+        val path = (r.url.path ?: "").lowercase()
+        val accept = r.requestHeaders["Accept"] ?: ""
+        return when {
+            path.endsWith(".js") || path.endsWith(".mjs") -> FilterEngine.T_SCRIPT
+            path.endsWith(".css") -> FilterEngine.T_STYLE
+            path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".gif") ||
+                path.endsWith(".webp") || path.endsWith(".svg") || path.endsWith(".ico") || path.endsWith(".avif") ||
+                accept.startsWith("image/") -> FilterEngine.T_IMAGE
+            path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mp3") || path.endsWith(".m3u8") ||
+                path.endsWith(".ts") || path.endsWith(".m4s") -> FilterEngine.T_MEDIA
+            path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") || path.endsWith(".otf") -> FilterEngine.T_FONT
+            accept.contains("text/html") -> FilterEngine.T_SUBDOC
+            else -> FilterEngine.T_SCRIPT or FilterEngine.T_XHR or FilterEngine.T_OTHER
+        }
+    }
+
+    private inner class BrowserClient(val tab: BrowserTab) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!Prefs.adBlock || request.isForMainFrame) return null
+            val scheme = request.url.scheme
+            if (scheme != "http" && scheme != "https") return null
+            val host = tab.pageHost
+            if (Prefs.isSiteAllowed(host)) return null
+            if (AdBlocker.shouldBlock(request.url.toString(), host, guessType(request))) {
+                tab.blocked.incrementAndGet()
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            return null
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val u = request.url
+            val scheme = u.scheme?.lowercase() ?: return true
+            if (scheme == "tel" || scheme == "mailto" || scheme == "sms") {
+                try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) { }
+                return true
+            }
+            if (scheme != "http" && scheme != "https") return true   // アプリ起動・ストア誘導(intent: market: など)は開かない
+            if (!request.isForMainFrame) return false
+            val s = u.toString()
+            if (request.hasGesture() && s.substringBefore('?').substringBefore('#').lowercase().endsWith(".user.js")) {
+                UserScriptUi.installFromUrl(this@MainActivity, s)
+                return true
+            }
+            var out = s
+            if (Prefs.deAmp) out = Tracking.deAmpUrl(out)
+            if (Prefs.trackingRemoval) out = Tracking.clean(out)
+            if (out != s) {
+                view.loadUrl(out)
+                return true
+            }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            tab.progress = 0
+            if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
+            tab.blocked.set(0)
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                for (s in UserScripts.all()) if (s.enabled) view.evaluateJavascript(UserScripts.wrapper(s), null)
+            }
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            applyCosmetic(view, tab)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            tab.progress = 100
+            if (url != null) tab.url = url
+            applyCosmetic(view, tab)
+            if (Prefs.deAmp) view.evaluateJavascript(DEAMP_JS, null)
+            if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) Prefs.addHistory(tab.title, url)
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (url != null) tab.url = url
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val failing = request.url.toString()
+            val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                "<body style='font-family:sans-serif;padding:24px;color:#333'><h3>ページを開けませんでした</h3>" +
+                "<p style='word-break:break-all'>" + android.text.TextUtils.htmlEncode(failing) + "</p>" +
+                "<p>" + android.text.TextUtils.htmlEncode(error.description.toString()) + "</p></body></html>"
+            view.loadDataWithBaseURL(failing, html, "text/html", "UTF-8", failing)
+        }
+    }
+
+    private fun applyCosmetic(view: WebView, tab: BrowserTab) {
+        if (!Prefs.adBlock || Prefs.isSiteAllowed(tab.pageHost)) return
+        val host = tab.pageHost ?: return
+        val js = AdBlocker.cosmeticJs(host) ?: return
+        view.evaluateJavascript(js, null)
+    }
+
+    private inner class BrowserChrome(val tab: BrowserTab) : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            tab.progress = newProgress
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title ?: "" }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            // DRM(Widevine)の再生に必要な権限だけ、https のサイトに許可する。カメラ・マイクなどは許可しない
+            val ok = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (ok.isNotEmpty() && request.origin?.scheme == "https") request.grant(ok.toTypedArray()) else request.deny()
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+            callback?.invoke(origin, false, false)
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (customView != null) { callback.onCustomViewHidden(); return }
+            customView = view
+            customCallback = callback
+            fullscreenHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            fullscreenHost.visibility = View.VISIBLE
+            WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        }
+
+        override fun onHideCustomView() { hideCustomView() }
+
+        override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = filePathCallback
+            return try {
+                fileLauncher.launch(params.createIntent())
+                true
+            } catch (_: Exception) {
+                fileCallback = null
+                false
+            }
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+            if (!isUserGesture) return false
+            val nt = BrowserTab(nextId++, "about:blank")
+            nt.webView = createWebView(nt)
+            tabs.add(nt)
+            selectTab(tabs.size - 1)
+            val transport = resultMsg.obj as WebView.WebViewTransport
+            transport.webView = nt.webView
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView) {
+            val i = tabs.indexOfFirst { it.webView === window }
+            if (i >= 0) closeTab(i)
+        }
+
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            AlertDialog.Builder(this@MainActivity).setMessage(message)
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            AlertDialog.Builder(this@MainActivity).setMessage(message)
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setNegativeButton("キャンセル") { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
+            val et = EditText(this@MainActivity)
+            et.setText(defaultValue ?: "")
+            AlertDialog.Builder(this@MainActivity).setMessage(message).setView(et)
+                .setPositiveButton("OK") { _, _ -> result.confirm(et.text.toString()) }
+                .setNegativeButton("キャンセル") { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+    }
+
+    private fun hideCustomView() {
+        val v = customView ?: return
+        fullscreenHost.removeView(v)
+        fullscreenHost.visibility = View.GONE
+        customView = null
+        customCallback?.onCustomViewHidden()
+        customCallback = null
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun handleBack() {
+        if (customView != null) { hideCustomView(); return }
+        val wv = currentTab()?.webView
+        if (wv != null && wv.canGoBack()) { wv.goBack(); return }
+        if (tabs.size > 1) { closeTab(cur); return }
+        finish()
+    }
+
+    // ------------------------------------------------------------------ ダウンロード・長押し
+    private fun enqueueDownload(url: String, ua: String?, cd: String?, mime: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) { toast("このリンクは保存できません"); return }
+        try {
+            val name = URLUtil.guessFileName(url, cd, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+            req.setTitle(name)
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            req.addRequestHeader("User-Agent", ua ?: mobileUa())
+            currentTab()?.url?.let { req.addRequestHeader("Referer", it) }
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            toast("ダウンロードを開始: $name")
+        } catch (e: Exception) {
+            toast("ダウンロードできませんでした: " + (e.message ?: ""))
+        }
+    }
+
+    private fun onLongPress(wv: WebView): Boolean {
+        val r = wv.hitTestResult
+        val extra = r.extra ?: return false
+        when (r.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> { showLinkMenu(extra, null); return true }
+            WebView.HitTestResult.IMAGE_TYPE -> { showLinkMenu(null, extra); return true }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val h = Handler(Looper.getMainLooper()) { m ->
+                    showLinkMenu(m.data?.getString("url"), extra)
+                    true
+                }
+                wv.requestFocusNodeHref(h.obtainMessage())
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun showLinkMenu(link: String?, image: String?) {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (link != null) {
+            items.add("新しいタブで開く" to { openNewTab(link) })
+            items.add("リンクをコピー" to { copyText(link) })
+            items.add("リンクを共有" to { shareText(link) })
+        }
+        if (image != null) {
+            items.add("画像を保存" to { enqueueDownload(image, null, null, null) })
+            items.add("画像を新しいタブで開く" to { openNewTab(image) })
+        }
+        if (items.isEmpty()) return
+        AlertDialog.Builder(this).setTitle(link ?: image)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun copyText(s: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("url", s))
+        toast("コピーしました")
+    }
+
+    private fun shareText(s: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s)
+        startActivity(Intent.createChooser(i, "共有"))
+    }
+
+    // ------------------------------------------------------------------ ダイアログ
+    private fun showTabsDialog() {
+        val labels = tabs.mapIndexed { i, t ->
+            val name = t.title.ifEmpty { t.url }
+            (if (i == cur) "● " else "   ") + name
+        }.toTypedArray()
+        val d = AlertDialog.Builder(this).setTitle("タブ(長押しで閉じる)")
+            .setItems(labels) { _, i -> selectTab(i) }
+            .setPositiveButton("新しいタブ") { _, _ -> openNewTab(Prefs.homepage) }
+            .setNegativeButton("閉じる", null).create()
+        d.show()
+        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            d.dismiss()
+            closeTab(pos)
+            true
+        }
+    }
+
+    private fun showMenu() {
+        val t = currentTab() ?: return
+        val url = t.webView?.url ?: t.url
+        val host = t.pageHost
+        val web = url.startsWith("http://") || url.startsWith("https://")
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
+        if (web) {
+            val marked = Prefs.isBookmarked(url)
+            items.add((if (marked) "ブックマークを削除" else "ブックマークに追加") to {
+                if (marked) Prefs.removeBookmark(url) else Prefs.addBookmark(t.title, url)
+                toast(if (marked) "削除しました" else "追加しました")
+            })
+        }
+        items.add("ブックマーク" to { showBookmarks() })
+        items.add("履歴" to { showHistory() })
+        items.add("ダウンロード" to {
+            try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
+        })
+        items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
+            t.desktop = !t.desktop
+            applyUa(t)
+            t.webView?.reload()
+        })
+        if (web && host != null) {
+            val allowed = Prefs.isSiteAllowed(host)
+            val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
+            else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
+            else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
+            items.add(label to {
+                if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
+            })
+            items.add("共有" to { shareText(url) })
+            items.add("リンクをコピー" to { copyText(url) })
+        }
+        items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
+        items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
+        AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun showBookmarks() {
+        val list = Prefs.bookmarks()
+        if (list.isEmpty()) { toast("ブックマークはまだありません"); return }
+        val d = AlertDialog.Builder(this).setTitle("ブックマーク(長押しで削除)")
+            .setItems(list.map { it.title }.toTypedArray()) { _, i -> loadUrl(list[i].url) }
+            .setNegativeButton("閉じる", null).create()
+        d.show()
+        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            d.dismiss()
+            AlertDialog.Builder(this).setMessage("「" + list[pos].title + "」を削除しますか?")
+                .setPositiveButton("削除") { _, _ -> Prefs.removeBookmark(list[pos].url) }
+                .setNegativeButton("キャンセル", null).show()
+            true
+        }
+    }
+
+    private fun showHistory() {
+        val list = Prefs.history()
+        if (list.isEmpty()) { toast("履歴はまだありません"); return }
+        AlertDialog.Builder(this).setTitle("履歴")
+            .setItems(list.take(200).map { it.title }.toTypedArray()) { _, i -> loadUrl(list[i].url) }
+            .setPositiveButton("履歴を消去") { _, _ -> Prefs.clearHistory(); toast("消去しました") }
+            .setNegativeButton("閉じる", null).show()
+    }
+
+    companion object {
+        private const val DEAMP_JS = "(function(){try{var h=document.documentElement;" +
+            "if(h&&(h.hasAttribute('amp')||h.hasAttribute('\\u26a1'))){var c=document.querySelector('link[rel=\"canonical\"]');" +
+            "if(c&&c.href&&c.href!==location.href&&!/^https?:\\/\\/(www\\.)?google\\./.test(location.href)){location.replace(c.href);}}}catch(e){}})();"
+    }
+}

@@ -1,0 +1,21 @@
+# Narra Browser
+
+端末の Android System WebView(Chromium)を使った、広告ブロックとアドオン対応の軽量ブラウザです。
+Narra.TV for Android の「サイトで見る」(WebView)の設定(DRM許可・UA調整・全画面動画)を引き継いでいます。
+
+## 機能
+- タブ(最後の状態を復元)、ブックマーク、履歴、ダウンロード、PC版表示、リンク/画像の長押しメニュー
+- 既定のブラウザとして選択可能
+- 広告ブロック: 通信の遮断＋広告枠の非表示(EasyList / EasyPrivacy / AdGuard 日本向けを「設定」から更新)、サイトごとにオフ可
+- トラッキング除去: utm_ や fbclid などを URL から除去、AMP を通常ページへ、Global Privacy Control を送信
+- アドオン: Tampermonkey 形式の .user.js(@match/@include/@exclude/@run-at、GM_getValue/GM_setValue/GM_addStyle/GM_xmlhttpRequest/GM_openInTab など)
+  - 追加方法: .user.js のリンクを開く / URL を入力 / コードを貼り付け / ファイルから
+- Widevine(DRM)の権限は https のサイトに許可(Rチャンネルなどの視聴用)
+
+## できないこと
+- Chrome ウェブストアの拡張機能(CRX)は使えません(Android の Chromium は拡張機能に非対応)
+- プライベートタブはありません(WebView は Cookie をタブごとに分けられないため)
+
+## ビルド
+Narra.TV for Android と同じ方法です。このフォルダの中身を GitHub のリポジトリに置いて push すると、
+Actions が `Narra.Browser-<名前>.apk` を作ります(`v1.0.0` のようなタグを付けるとリリースにも載ります)。

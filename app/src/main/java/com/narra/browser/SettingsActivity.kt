@@ -1,0 +1,152 @@
+package com.narra.browser
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class SettingsActivity : Activity() {
+    private lateinit var list: LinearLayout
+    private lateinit var filterInfo: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Ui.BAR)
+        val title = TextView(this)
+        title.text = "設定"
+        title.textSize = 20f
+        title.setTextColor(Ui.TEXT)
+        title.setPadding(dp(20), dp(16), dp(20), dp(12))
+        root.addView(title)
+        val sv = ScrollView(this)
+        list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        sv.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        build()
+    }
+
+    private fun header(text: String) {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 13f
+        tv.setTextColor(0xFF8AB4F8.toInt())
+        tv.setPadding(dp(20), dp(20), dp(20), dp(4))
+        list.addView(tv)
+    }
+
+    private fun switchRow(title: String, desc: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(20), dp(10), dp(20), dp(10))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val t = TextView(this); t.text = title; t.setTextColor(Ui.TEXT); t.textSize = 16f
+        val d = TextView(this); d.text = desc; d.setTextColor(Ui.SUB); d.textSize = 12f
+        col.addView(t); col.addView(d)
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val sw = Switch(this)
+        sw.isChecked = checked
+        sw.setOnCheckedChangeListener { _, v -> onChange(v) }
+        row.addView(sw)
+        row.setOnClickListener { sw.toggle() }
+        list.addView(row)
+    }
+
+    private fun actionRow(title: String, desc: String, onClick: () -> Unit): TextView {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(12), dp(20), dp(12))
+        val t = TextView(this); t.text = title; t.setTextColor(Ui.TEXT); t.textSize = 16f
+        val d = TextView(this); d.text = desc; d.setTextColor(Ui.SUB); d.textSize = 12f
+        col.addView(t); col.addView(d)
+        col.setOnClickListener { onClick() }
+        list.addView(col)
+        return d
+    }
+
+    private fun filterText(): String {
+        val t = Prefs.filtersUpdated
+        val last = if (t == 0L) "未更新(内蔵リストのみ)" else "最終更新 " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(t))
+        return "$last ／ 有効なルール ${AdBlocker.ruleCount()} 件・非表示 ${AdBlocker.cosmeticCount()} 件"
+    }
+
+    private fun build() {
+        list.removeAllViews()
+        header("プライバシー")
+        switchRow("広告ブロック", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
+        switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
+        switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
+        switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
+
+        header("広告ブロックのフィルター")
+        filterInfo = actionRow("フィルターを更新", filterText()) { updateFilters() }
+
+        header("アドオン")
+        actionRow("ユーザースクリプトの管理", "Tampermonkey 形式の .user.js を追加・有効化・削除します") {
+            startActivity(Intent(this, UserScriptsActivity::class.java))
+        }
+
+        header("ブラウザ")
+        actionRow("検索エンジン", Prefs.engines[Prefs.searchEngine.coerceIn(0, Prefs.engines.size - 1)].first) {
+            val names = Prefs.engines.map { it.first }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("検索エンジン")
+                .setSingleChoiceItems(names, Prefs.searchEngine) { d, i -> Prefs.searchEngine = i; d.dismiss(); build() }
+                .show()
+        }
+        actionRow("ホームページ", Prefs.homepage) {
+            promptText("ホームページ", Prefs.homepage, "https://", false) { v ->
+                val t = v.trim()
+                if (t.isNotEmpty()) { Prefs.homepage = if (t.contains("://")) t else "https://$t"; build() }
+            }
+        }
+        actionRow("閲覧データを消去", "Cookie・キャッシュ・サイトの保存データ・履歴を消します") {
+            AlertDialog.Builder(this).setMessage("Cookie・サイトの保存データ・履歴を消去します。よろしいですか?")
+                .setPositiveButton("消去") { _, _ ->
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                    WebStorage.getInstance().deleteAllData()
+                    Prefs.clearHistory()
+                    toast("消去しました(開いているタブは再読み込みしてください)")
+                }
+                .setNegativeButton("キャンセル", null).show()
+        }
+
+        header("このアプリについて")
+        actionRow("Narra Browser", "バージョン 1.0.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+    }
+
+    private fun updateFilters() {
+        toast("フィルターを更新しています…")
+        AdBlocker.update(this) { msg ->
+            if (!isFinishing) {
+                AlertDialog.Builder(this).setTitle("フィルターの更新").setMessage(msg).setPositiveButton("OK", null).show()
+                filterInfo.text = filterText()
+            }
+        }
+    }
+}
