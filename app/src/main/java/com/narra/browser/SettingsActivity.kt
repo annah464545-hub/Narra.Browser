@@ -101,7 +101,7 @@ class SettingsActivity : Activity() {
         switchRow("広告ブロック", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
-        val ytLabels = arrayOf("オフ", "軽め: 広告を自動スキップ・広告枠を隠す(おすすめ)", "強め: さらに広告データも除去(再生開始が遅くなることがある)")
+        val ytLabels = arrayOf("オフ", "軽め: 広告を自動スキップ・広告枠を隠す(おすすめ)", "強め: さらに広告データも除去(動画ごとに約5秒待たされることがある)")
         actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 2)]) {
             // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
             AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
@@ -144,7 +144,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.0.5 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.0.7 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun updateFilters() {

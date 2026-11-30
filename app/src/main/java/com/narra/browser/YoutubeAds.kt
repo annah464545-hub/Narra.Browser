@@ -36,10 +36,10 @@ log('script start mode='+(@@PRUNE@@?'strong':'light')+' '+location.href.slice(0,
 function prune(o){
   try{
     if(!o||typeof o!=='object') return o;
-    var hit=false;
-    if(o.adPlacements!==undefined){ delete o.adPlacements; hit=true; }
-    if(o.playerAds!==undefined){ delete o.playerAds; hit=true; }
-    if(o.adSlots!==undefined){ delete o.adSlots; hit=true; }
+    var hit=false, ks=['adPlacements','playerAds','adSlots'];
+    for(var q=0;q<ks.length;q++){
+      if(o[ks[q]]!==undefined){ o.no_ads=o[ks[q]]; delete o[ks[q]]; hit=true; }   // キー名だけ付け替える
+    }
     if(hit) log('pruned ad data');
     if(o.playerResponse&&typeof o.playerResponse==='object') prune(o.playerResponse);
     if(Array.isArray(o)){ for(var i=0;i<o.length;i++){ var x=o[i]; if(x&&typeof x==='object'&&(x.playerResponse||x.adPlacements||x.playerAds||x.adSlots)) prune(x); } }
@@ -48,19 +48,36 @@ function prune(o){
 }
 var PRUNE=@@PRUNE@@;
 if(PRUNE){
+  // Proxy で包むと toString() が "[native code]" のままになり、差し替えを見つけられにくい
   try{
     var _parse=JSON.parse;
-    JSON.parse=function(){ return prune(_parse.apply(this,arguments)); };
+    JSON.parse=new Proxy(_parse,{apply:function(t,th,a){ return prune(Reflect.apply(t,th,a)); }});
   }catch(e){}
   try{
     var _json=Response.prototype.json;
-    Response.prototype.json=function(){ return _json.apply(this,arguments).then(prune); };
+    Response.prototype.json=new Proxy(_json,{apply:function(t,th,a){ return Reflect.apply(t,th,a).then(prune); }});
   }catch(e){}
   try{
     var _ipr;
     Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){ return _ipr; },set:function(v){ _ipr=prune(v); }});
   }catch(e){}
 }
+// 診断+対策: YouTube が再生開始を遅らせるために使うタイマー(2秒以上)を記録する。
+// 強めのときだけ、「5000ms かつ bind された関数([native code])」のタイマーを即時に近づける(uBlock Origin の nano-stb と同じ発想)
+try{
+  var _st=window.setTimeout, nLog=0;
+  window.setTimeout=new Proxy(_st,{apply:function(t,th,a){
+    try{
+      var d=+a[1];
+      if(d>=2000&&d<=30000){
+        var src=''; try{ src=(typeof a[0]==='function')?Function.prototype.toString.call(a[0]):String(a[0]); }catch(e){}
+        if(nLog<60){ nLog++; log('timer '+d+'ms fn='+src.replace(/\s+/g,' ').slice(0,70)); }
+        if(PRUNE&&d===5000&&src.indexOf('[native code]')>=0){ a[1]=0.001; log('timer boosted'); }
+      }
+    }catch(e){}
+    return Reflect.apply(t,th,a);
+  }});
+}catch(e){}
 var CSS='ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,ytd-banner-promo-renderer,'+
   'ytd-player-legacy-desktop-watch-ads-renderer,#masthead-ad,#player-ads,.ytp-ad-overlay-container,'+
   'ad-slot-renderer,ytm-promoted-sponsored-banner-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-companion-slot,'+
@@ -78,12 +95,12 @@ try{
   var evs=['loadstart','loadedmetadata','canplay','playing','waiting','emptied','ended','error'];
   for(var k=0;k<evs.length;k++){
     document.addEventListener(evs[k],function(e){
-      try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
+      try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ if(e.type==='loadstart'){ recovered=false; lastT=-1; lastMove=Date.now(); } var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
     },true);
   }
 }catch(e){}
 
-var adActive=false, adSince=0, lastLog=0, prevMuted=false, prevRate=1;
+var adActive=false, adSince=0, lastLog=0, prevMuted=false, prevRate=1, recovered=false, lastT=-1, lastMove=0;
 function isAd(p){ return !!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting'))); }
 function findSkip(){
   var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button,.ytp-ad-skip-button-slot button');
@@ -95,6 +112,7 @@ function findSkip(){
   }
   return null;
 }
+function bufferedEnd(v){ try{ return v.buffered.length?v.buffered.end(v.buffered.length-1):0; }catch(e){ return 0; } }
 function tick(){
   try{
     var p=document.querySelector('.html5-video-player');
@@ -102,18 +120,33 @@ function tick(){
     if(isAd(p)&&v){
       var now=Date.now();
       if(!adActive){
-        adActive=true; adSince=now; prevMuted=v.muted; prevRate=v.playbackRate;
+        adActive=true; adSince=now; prevMuted=v.muted; prevRate=v.playbackRate; recovered=false; lastT=-1; lastMove=now;
         log('AD START dur='+v.duration+' t='+v.currentTime+' ready='+v.readyState);
       }
       v.muted=true;
-      try{ v.playbackRate=16; }catch(e){}
+      try{ if(v.playbackRate!==16) v.playbackRate=16; }catch(e){}
       var b=findSkip();
       if(b){ try{ b.click(); }catch(e){} }
-      if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.05){ try{ v.currentTime=v.duration; }catch(e){} }
+      var dur=v.duration, cur=v.currentTime||0, be=bufferedEnd(v);
+      // 終端まで読み込み済みのときだけ、終端へ飛ぶ。未読み込みの位置へ飛ぶと読み込みが止まり、約10秒待たされる
+      if(isFinite(dur)&&dur>0&&be>=dur-0.3&&cur<dur-0.1){ try{ v.currentTime=dur; log('jump to end (buffered '+be.toFixed(1)+')'); }catch(e){} }
       if(v.paused){ try{ v.play(); }catch(e){} }
+      // 進まなくなったら一度だけ、少し戻して再開させる
+      if(Math.abs(cur-lastT)>0.01){ lastT=cur; lastMove=now; }
+      else if(now-lastMove>2500&&!recovered){
+        var acted=false;
+        try{
+          if(isFinite(dur)&&cur>=dur-0.1){ v.currentTime=Math.max(0,dur-1); acted=true; }
+          else if(cur>0.5){ v.currentTime=cur-0.3; acted=true; }
+          v.play();
+        }catch(e){}
+        if(acted) recovered=true;
+        lastMove=now;
+        log('stall t='+cur.toFixed(1)+' ready='+v.readyState+' recovered='+acted);
+      }
       if(now-lastLog>2000){
         lastLog=now;
-        log('ad t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')+' ready='+v.readyState+' paused='+v.paused+' rate='+v.playbackRate+' skipBtn='+(b?'yes':'no'));
+        log('ad t='+cur.toFixed(1)+'/'+(isFinite(dur)?dur.toFixed(1):'?')+' buf='+be.toFixed(1)+' ready='+v.readyState+' paused='+v.paused+' rate='+v.playbackRate+' skipBtn='+(b?'yes':'no'));
       }
     } else if(adActive&&v){
       adActive=false; v.muted=prevMuted; v.playbackRate=prevRate;
