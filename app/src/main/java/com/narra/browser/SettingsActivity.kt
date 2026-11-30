@@ -144,7 +144,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.0.8 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.0.9 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun updateFilters() {
