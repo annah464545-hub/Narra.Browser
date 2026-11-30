@@ -731,12 +731,25 @@ class MainActivity : ComponentActivity() {
                 if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
             })
             items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
         }
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun showYtLog(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(window.__narraYtLog||['(ログがありません: YouTube のページを開き直してください)']).join('\\n')") { r ->
+            val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (_: Exception) { r ?: "" }
+            val shown = if (text.length > 6000) "…\n" + text.takeLast(6000) else text
+            AlertDialog.Builder(this).setTitle("YouTube の診断ログ")
+                .setMessage(shown.ifEmpty { "(空)" })
+                .setPositiveButton("閉じる", null)
+                .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+        }
     }
 
     private fun showBlockedLog(t: BrowserTab) {
