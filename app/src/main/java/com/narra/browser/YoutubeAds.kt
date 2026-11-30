@@ -32,6 +32,7 @@ if(window.__narraYt) return; window.__narraYt=1;
 var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length<500) LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
+var winUntil=0, wLog=0, nLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
 log('script start mode='+(@@PRUNE@@?'strong':'light')+' '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -40,7 +41,7 @@ function prune(o){
     for(var q=0;q<ks.length;q++){
       if(o[ks[q]]!==undefined){ o.no_ads=o[ks[q]]; delete o[ks[q]]; hit=true; }   // キー名だけ付け替える
     }
-    if(hit) log('pruned ad data');
+    if(hit){ log('pruned ad data'); winUntil=Date.now()+25000; }
     if(o.playerResponse&&typeof o.playerResponse==='object') prune(o.playerResponse);
     if(Array.isArray(o)){ for(var i=0;i<o.length;i++){ var x=o[i]; if(x&&typeof x==='object'&&(x.playerResponse||x.adPlacements||x.playerAds||x.adSlots)) prune(x); } }
   }catch(e){}
@@ -62,17 +63,20 @@ if(PRUNE){
     Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){ return _ipr; },set:function(v){ _ipr=prune(v); }});
   }catch(e){}
 }
-// 診断+対策: YouTube が再生開始を遅らせるために使うタイマー(2秒以上)を記録する。
-// 強めのときだけ、「5000ms かつ bind された関数([native code])」のタイマーを即時に近づける(uBlock Origin の nano-stb と同じ発想)
+// 診断+対策: 動画の切替中に使われるタイマーを記録する。
+// 強めのときだけ、「17000ms かつ bind された関数([native code])」のタイマーを即時に近づける
+// (uBlock Origin の公開ルール nano-stb, [native code], 17000, 0.001 と同じ考え方)
 try{
-  var _st=window.setTimeout, nLog=0;
+  var _st=window.setTimeout;
   window.setTimeout=new Proxy(_st,{apply:function(t,th,a){
     try{
       var d=+a[1];
-      if(d>=2000&&d<=30000){
+      if(d>=1000&&d<=60000){
+        var inWin=Date.now()<winUntil;
         var src=''; try{ src=(typeof a[0]==='function')?Function.prototype.toString.call(a[0]):String(a[0]); }catch(e){}
-        if(nLog<60){ nLog++; log('timer '+d+'ms fn='+src.replace(/\s+/g,' ').slice(0,70)); }
-        if(PRUNE&&d===5000&&src.indexOf('[native code]')>=0){ a[1]=0.001; log('timer boosted'); }
+        if(PRUNE&&d===17000&&src.indexOf('[native code]')>=0){ a[1]=0.001; log('timer BOOSTED 17000ms'); }
+        else if(inWin&&wLog<150){ wLog++; log('W-timer '+d+'ms fn='+src.replace(/\s+/g,' ').slice(0,90)); }
+        else if(!inWin&&nLog<20){ nLog++; log('timer '+d+'ms fn='+src.replace(/\s+/g,' ').slice(0,60)); }
       }
     }catch(e){}
     return Reflect.apply(t,th,a);
@@ -95,7 +99,7 @@ try{
   var evs=['loadstart','loadedmetadata','canplay','playing','waiting','emptied','ended','error'];
   for(var k=0;k<evs.length;k++){
     document.addEventListener(evs[k],function(e){
-      try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ if(e.type==='loadstart'){ recovered=false; lastT=-1; lastMove=Date.now(); } var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
+      try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ if(e.type==='loadstart'){ recovered=false; lastT=-1; lastMove=Date.now(); } var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); if(e.type==='playing'&&!ad&&winUntil){ log('switch done'); winUntil=0; } log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
     },true);
   }
 }catch(e){}
