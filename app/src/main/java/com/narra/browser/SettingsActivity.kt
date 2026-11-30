@@ -23,6 +23,7 @@ import java.util.Locale
 class SettingsActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var filterInfo: TextView
+    private lateinit var ytRulesInfo: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,13 +102,19 @@ class SettingsActivity : Activity() {
         switchRow("広告ブロック", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
-        val ytLabels = arrayOf("オフ", "軽め: 広告を自動スキップ・広告枠を隠す(おすすめ)", "強め: さらに広告データも除去(動画ごとに約5秒待たされることがある)")
-        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 2)]) {
+        val ytLabels = arrayOf(
+            "オフ",
+            "軽め: 広告を自動スキップ・広告枠を隠す",
+            "強め: さらに広告データも除去(独自方式。動画ごとに待たされることがある)",
+            "リスト方式: uBlock Origin の YouTube ルールを実行(毎日自動更新・おすすめ)"
+        )
+        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 3)]) {
             // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
             AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 2)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
+                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 3)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
+        ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
 
         header("広告ブロックのフィルター")
@@ -144,7 +151,23 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.0.9 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.1.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+    }
+
+    private fun ytRulesText(): String {
+        val t = Prefs.ytRulesUpdated
+        val last = if (t == 0L) "内蔵のルール" else "最終更新 " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(t))
+        return "$last ／ ルール ${YoutubeRules.count} 件(「リスト方式」のとき使われます)"
+    }
+
+    private fun updateYtRules() {
+        toast("YouTube ルールを更新しています…")
+        YoutubeRules.update(this) { msg ->
+            if (!isFinishing) {
+                AlertDialog.Builder(this).setTitle("YouTube ルールの更新").setMessage(msg).setPositiveButton("OK", null).show()
+                ytRulesInfo.text = ytRulesText()
+            }
+        }
     }
 
     private fun updateFilters() {

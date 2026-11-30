@@ -23,8 +23,350 @@ object YoutubeAds {
             d == "google.com" || d == "googleusercontent.com"
     }
 
-    /** mode: 1=自動スキップと広告枠の非表示のみ(YouTube のデータには手を付けない) / 2=広告データの除去も行う */
-    fun js(mode: Int): String = JS.replace("@@PRUNE@@", if (mode >= 2) "true" else "false")
+    /**
+     * mode: 1=自動スキップと広告枠の非表示のみ / 2=さらに広告データも除去(独自方式) /
+     *       3=uBlock Origin の公開ルールを実行(YouTube 向けのスクリプト指定。毎日更新できる)
+     */
+    fun js(mode: Int, rules: String = "[]"): String {
+        val sl = if (mode >= 3) SL_JS.replace("@@RULES@@", rules) else ""
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; else -> "off" }
+        return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name).replace("@@SL@@", sl)
+    }
+
+    /** uBlock Origin のスクリプトレット(set / json-prune / json-prune-fetch-response / json-edit-fetch-response など)を、自前で再現した実行部分 */
+    private const val SL_JS = """
+(function(){
+try{
+var RULES=@@RULES@@;
+var H=String(location.hostname||'').toLowerCase();
+var DL=String.fromCharCode(36);
+var origParse=JSON.parse;
+var origSetTimeout=window.setTimeout;
+var hitLogged={};
+function hit(k){ if(!hitLogged[k]){ hitLogged[k]=1; log('SL hit '+k); } }
+function hostOk(list){
+  var pos=false;
+  for(var i=0;i<list.length;i++){
+    var d=String(list[i]).toLowerCase(); var neg=d.charAt(0)==='~'; if(neg) d=d.slice(1);
+    var m=(H===d||H.slice(-(d.length+1))==='.'+d);
+    if(m){ if(neg) return false; pos=true; }
+  }
+  return pos;
+}
+function toRe(s){
+  if(typeof s==='string'&&s.length>2&&s.charAt(0)==='/'){
+    var e=s.lastIndexOf('/');
+    if(e>0){ var body=s.slice(1,e), fl=s.slice(e+1); if(fl.replace(/[gimsuy]/g,'')===''){ try{ return new RegExp(body,fl); }catch(x){} } }
+  }
+  return null;
+}
+function escRe(s){
+  var sp='\\^.*+?()[]{}|/'+DL, o='';
+  for(var i=0;i<s.length;i++){ var c=s.charAt(i); if(sp.indexOf(c)>=0) o+='\\'; o+=c; }
+  return o;
+}
+function urlTest(spec,url){
+  if(!spec) return true;
+  if(spec.indexOf('url:')===0) spec=spec.slice(4);
+  var re=toRe(spec);
+  if(re) return re.test(url);
+  return url.indexOf(spec)>=0;
+}
+function needleTest(needle,text){
+  if(!needle) return true;
+  var re=toRe(needle);
+  if(re) return re.test(text);
+  return text.indexOf(needle)>=0;
+}
+// ---- JSON から指定のプロパティを取り除く(パスは a.b.c 形式。[] は配列の各要素、[-] は「残りのパスが存在する要素ごと削除」、* は任意のキー)
+function exists(o,parts,i){
+  if(i>=parts.length) return true;
+  if(!o||typeof o!=='object') return false;
+  var k=parts[i], j;
+  if(k==='[]'||k==='[-]'){ if(!Array.isArray(o)) return false; for(j=0;j<o.length;j++){ if(exists(o[j],parts,i+1)) return true; } return false; }
+  if(k==='*'){ for(var key in o){ if(exists(o[key],parts,i+1)) return true; } return false; }
+  if(!(k in o)) return false;
+  return exists(o[k],parts,i+1);
+}
+function prune(o,parts,i){
+  if(!o||typeof o!=='object') return false;
+  var k=parts[i], last=(i===parts.length-1), ch=false, j;
+  if(k==='[-]'){ if(!Array.isArray(o)) return false; for(j=o.length-1;j>=0;j--){ if(last||exists(o[j],parts,i+1)){ o.splice(j,1); ch=true; } } return ch; }
+  if(k==='[]'){ if(!Array.isArray(o)) return false; if(!last){ for(j=0;j<o.length;j++){ if(prune(o[j],parts,i+1)) ch=true; } } return ch; }
+  if(k==='*'){ for(var key in o){ if(last){ delete o[key]; ch=true; } else if(prune(o[key],parts,i+1)) ch=true; } return ch; }
+  if(!(k in o)) return false;
+  if(last){ delete o[k]; return true; }
+  return prune(o[k],parts,i+1);
+}
+function pruneAll(o,rule){
+  if(!o||typeof o!=='object') return false;
+  var r, p, ch=false;
+  for(r=0;r<rule.req.length;r++){ if(!exists(o,rule.req[r],0)) return false; }
+  for(p=0;p<rule.paths.length;p++){ if(prune(o,rule.paths[p],0)) ch=true; }
+  return ch;
+}
+function pathsOf(s){
+  var out=[], t=String(s||'').split(/\s+/);
+  for(var i=0;i<t.length;i++){ var x=t[i]; if(!x||x==='important'||x==='legacyImportant') continue; out.push(x.split('.')); }
+  return out;
+}
+// ---- JSONPath ふうの編集(..名前 / .名前 / .* / [?.名前] に対応。最後に当たった要素を削除する)
+function parseExpr(e){
+  var t=[], i=0, m, rest;
+  while(i<e.length){
+    rest=e.slice(i);
+    if((m=/^\.\.([A-Za-z0-9_-]+)/.exec(rest))){ t.push({t:'rec',k:m[1]}); i+=m[0].length; }
+    else if((m=/^\.\*/.exec(rest))){ t.push({t:'all'}); i+=2; }
+    else if((m=/^\.([A-Za-z0-9_-]+)/.exec(rest))){ t.push({t:'key',k:m[1]}); i+=m[0].length; }
+    else if((m=/^\[\?\.([A-Za-z0-9_-]+)\]/.exec(rest))){ t.push({t:'has',k:m[1]}); i+=m[0].length; }
+    else return null;
+  }
+  return t;
+}
+function collect(v,k,out,depth){
+  if(!v||typeof v!=='object'||depth>80) return;
+  for(var key in v){ var c=v[key]; if(key===k) out.push({p:v,k:key,v:c}); collect(c,k,out,depth+1); }
+}
+function editAll(root,toks){
+  var nodes=[{p:null,k:null,v:root}], ti, ni, nx, n, v, key;
+  for(ti=0;ti<toks.length;ti++){
+    var tk=toks[ti]; nx=[];
+    for(ni=0;ni<nodes.length;ni++){
+      n=nodes[ni]; v=n.v;
+      if(tk.t==='rec'){ collect(v,tk.k,nx,0); }
+      else if(tk.t==='key'){ if(v&&typeof v==='object'&&(tk.k in v)) nx.push({p:v,k:tk.k,v:v[tk.k]}); }
+      else if(tk.t==='all'){ if(v&&typeof v==='object'){ for(key in v) nx.push({p:v,k:key,v:v[key]}); } }
+      else if(tk.t==='has'){ if(v&&typeof v==='object'&&v[tk.k]!==undefined) nx.push(n); }
+    }
+    nodes=nx;
+  }
+  var del=[], q;
+  for(q=0;q<nodes.length;q++){ if(nodes[q].p) del.push(nodes[q]); }
+  del.sort(function(a,b){ return (+b.k)-(+a.k); });
+  var ch=false;
+  for(q=0;q<del.length;q++){
+    var d=del[q];
+    if(Array.isArray(d.p)){ if(d.p[+d.k]===d.v){ d.p.splice(+d.k,1); ch=true; } }
+    else { delete d.p[d.k]; ch=true; }
+  }
+  return ch;
+}
+// ---- 登録された処理
+var jpRules=[], fRules=[], xRules=[], setList=[], nanoList=[], nosList=[], rmList=[], bypassList=[];
+var unsupported={};
+function parseVal(v){
+  if(v==='undefined') return undefined;
+  if(v==='false') return false;
+  if(v==='true') return true;
+  if(v==='null') return null;
+  if(v==='noopFunc') return function(){};
+  if(v==='trueFunc') return function(){ return true; };
+  if(v==='falseFunc') return function(){ return false; };
+  if(v==='emptyStr') return '';
+  if(v==='emptyArr') return [];
+  if(v==='emptyObj') return {};
+  if(v!==''&&!isNaN(+v)) return +v;
+  return v;
+}
+function matchSpec(a,from){
+  // 例: [..., 'propsToMatch', 'url:/xxx/']  または [..., 'url 文字列']
+  for(var i=from;i<a.length;i++){ if(a[i]==='propsToMatch'){ return a[i+1]||''; } }
+  return a[from]||'';
+}
+function reFrom(pattern,flagsDefault){
+  var re=toRe(pattern);
+  if(re) return re;
+  try{ return new RegExp(escRe(pattern),flagsDefault); }catch(e){ return null; }
+}
+function register(r){
+  var a=r.a, n=r.n;
+  if(n==='set'||n==='set-constant'){ setList.push({parts:String(a[0]).split('.'),val:parseVal(a[1])}); return true; }
+  if(n==='json-prune'){ jpRules.push({paths:pathsOf(a[0]),req:pathsOf(a[1])}); return true; }
+  if(n==='json-prune-fetch-response'){ fRules.push({kind:'prune',paths:pathsOf(a[0]),req:pathsOf(a[1]),url:matchSpec(a,2)}); return true; }
+  if(n==='json-prune-xhr-response'){ xRules.push({kind:'prune',paths:pathsOf(a[0]),req:pathsOf(a[1]),url:matchSpec(a,2)}); return true; }
+  if(n==='json-edit-fetch-response'){ var t1=parseExpr(String(a[0])); if(!t1) return false; fRules.push({kind:'edit',toks:t1,url:matchSpec(a,1)}); return true; }
+  if(n==='json-edit-xhr-response'){ var t2=parseExpr(String(a[0])); if(!t2) return false; xRules.push({kind:'edit',toks:t2,url:matchSpec(a,1)}); return true; }
+  if(n==='trusted-replace-fetch-response'||n==='trusted-rpfr'){
+    var re1=reFrom(String(a[0]),'g'); if(!re1) return false;
+    fRules.push({kind:'rep',re:re1,rep:String(a[1]===undefined?'':a[1]),url:matchSpec(a,2)}); return true;
+  }
+  if(n==='trusted-replace-xhr-response'||n==='trusted-rpxr'){
+    var re2=reFrom(String(a[0]),'g'); if(!re2) return false;
+    xRules.push({kind:'rep',re:re2,rep:String(a[1]===undefined?'':a[1]),url:matchSpec(a,2)}); return true;
+  }
+  if(n==='nano-stb'||n==='nano-setTimeout-booster'){ nanoList.push({needle:a[0]||'',delay:(a[1]===undefined||a[1]==='')?1000:(a[1]==='*'?null:parseFloat(a[1])),boost:(a[2]===undefined?0.05:parseFloat(a[2]))}); return true; }
+  if(n==='nostif'||n==='no-setTimeout-if'||n==='setTimeout-defuser'){ nosList.push({needle:a[0]||'',delay:(a[1]===undefined||a[1]==='')?null:parseFloat(a[1])}); return true; }
+  if(n==='rmnt'||n==='remove-node-text'){ rmList.push({node:String(a[0]||'').toLowerCase(),needle:a[1]||''}); return true; }
+  if(n==='trusted-prevent-dom-bypass'){ bypassList.push({m:a[0],t:a[1]}); return true; }
+  return false;
+}
+var seen={}, applied=0;
+for(var ri=0;ri<RULES.length;ri++){
+  var rule=RULES[ri];
+  if(!hostOk(rule.h)) continue;
+  var key=rule.n+'|'+rule.a.join('\u0001');
+  if(seen[key]) continue; seen[key]=1;
+  var ok=false;
+  try{ ok=register(rule); }catch(e){ ok=false; }
+  if(ok){ applied++; }
+  else if(!unsupported[rule.n]){ unsupported[rule.n]=1; }
+}
+var un=[]; for(var un1 in unsupported) un.push(un1);
+log('SL rules for '+H+': applied='+applied+(un.length?' unsupported='+un.join(','):''));
+
+// set / set-constant(同じ根の指定はまとめて、一度だけ定義する)
+(function(){
+  var byRoot={}, k;
+  for(var i=0;i<setList.length;i++){ var c=setList[i]; (byRoot[c.parts[0]]=byRoot[c.parts[0]]||[]).push(c); }
+  function setDeep(obj,parts,i,val){
+    if(!obj||typeof obj!=='object') return;
+    var k2=parts[i];
+    if(i===parts.length-1){ try{ Object.defineProperty(obj,k2,{get:function(){ return val; },set:function(){},configurable:true,enumerable:false}); }catch(e){} return; }
+    setDeep(obj[k2],parts,i+1,val);
+  }
+  Object.keys(byRoot).forEach(function(root){
+    var list=byRoot[root], whole=null, j;
+    for(j=0;j<list.length;j++){ if(list[j].parts.length===1) whole=list[j]; }
+    try{
+      if(whole){ Object.defineProperty(window,root,{get:function(){ return whole.val; },set:function(){},configurable:true}); return; }
+      var store=window[root];
+      var applyOn=function(obj){ for(var q=0;q<list.length;q++) setDeep(obj,list[q].parts,1,list[q].val); };
+      applyOn(store);
+      Object.defineProperty(window,root,{configurable:true,get:function(){ return store; },set:function(nv){ store=nv; applyOn(nv); }});
+    }catch(e){}
+  });
+})();
+
+// json-prune: JSON.parse の結果から取り除く
+if(jpRules.length){
+  try{
+    JSON.parse=new Proxy(origParse,{apply:function(t,th,a){
+      var r=Reflect.apply(t,th,a);
+      try{ if(r&&typeof r==='object'){ for(var i=0;i<jpRules.length;i++){ if(pruneAll(r,jpRules[i])) hit('json-prune'); } } }catch(e){}
+      return r;
+    }});
+  }catch(e){}
+}
+// 応答の本文を、ルールに従って書き換える(fetch / XHR 共通)
+function rewrite(rules,url,text){
+  var cur=text, changed=false;
+  for(var i=0;i<rules.length;i++){
+    var r=rules[i];
+    if(!urlTest(r.url,url)) continue;
+    if(r.kind==='rep'){
+      r.re.lastIndex=0;
+      var nt=cur.replace(r.re,r.rep);
+      if(nt!==cur){ cur=nt; changed=true; hit('replace '+(r.re.source||'').slice(0,30)); }
+    } else {
+      var obj; try{ obj=origParse.call(JSON,cur); }catch(e){ continue; }
+      if(!obj||typeof obj!=='object') continue;
+      var ch=(r.kind==='prune')?pruneAll(obj,r):editAll(obj,r.toks);
+      if(ch){ cur=JSON.stringify(obj); changed=true; hit(r.kind+' '+String(url).slice(0,40)); }
+    }
+  }
+  return changed?cur:null;
+}
+if(fRules.length&&window.fetch){
+  try{
+    var _fetch=window.fetch;
+    window.fetch=new Proxy(_fetch,{apply:function(t,th,a){
+      var p=Reflect.apply(t,th,a);
+      var url=''; try{ var x=a[0]; url=(typeof x==='string')?x:((x&&x.url)?x.url:String(x)); }catch(e){}
+      var any=false; for(var i=0;i<fRules.length;i++){ if(urlTest(fRules[i].url,url)){ any=true; break; } }
+      if(!any) return p;
+      return p.then(function(resp){
+        try{
+          if(!resp||resp.type==='opaque'||resp.type==='opaqueredirect'||resp.status===204||resp.status===205||resp.status===304||resp.status<200) return resp;
+          return resp.clone().text().then(function(txt){
+            var out=rewrite(fRules,url,txt);
+            if(out===null) return resp;
+            var nr=new Response(out,{status:resp.status,statusText:resp.statusText,headers:resp.headers});
+            try{ Object.defineProperty(nr,'url',{value:resp.url}); }catch(e){}
+            return nr;
+          },function(){ return resp; });
+        }catch(e){ return resp; }
+      });
+    }});
+  }catch(e){}
+}
+if(xRules.length&&window.XMLHttpRequest){
+  try{
+    var XP=XMLHttpRequest.prototype, _open=XP.open;
+    XP.open=new Proxy(_open,{apply:function(t,th,a){ try{ th.__narraUrl=String(a[1]); }catch(e){} return Reflect.apply(t,th,a); }});
+    var xmod=function(x,text){
+      if(x.__narraSrc===text) return x.__narraOut;
+      var out=rewrite(xRules,x.__narraUrl||'',text);
+      x.__narraSrc=text; x.__narraOut=out;
+      return out;
+    };
+    var dT=Object.getOwnPropertyDescriptor(XP,'responseText'), dR=Object.getOwnPropertyDescriptor(XP,'response');
+    if(dT&&dT.get){ Object.defineProperty(XP,'responseText',{configurable:true,enumerable:dT.enumerable,get:function(){
+      var v=dT.get.call(this); if(this.readyState!==4||typeof v!=='string') return v;
+      var m=xmod(this,v); return m===null?v:m; }}); }
+    if(dR&&dR.get){ Object.defineProperty(XP,'response',{configurable:true,enumerable:dR.enumerable,get:function(){
+      var v=dR.get.call(this); if(this.readyState!==4) return v;
+      var rt=this.responseType;
+      if((rt===''||rt==='text')&&typeof v==='string'){ var m=xmod(this,v); return m===null?v:m; }
+      if(rt==='json'&&v&&typeof v==='object'){ try{ var s=JSON.stringify(v); var m2=xmod(this,s); if(m2!==null) return origParse.call(JSON,m2); }catch(e){} }
+      return v; }}); }
+  }catch(e){}
+}
+// タイマー(nano-stb: 待ちを短くする / nostif: 実行しない)
+if(nanoList.length||nosList.length){
+  try{
+    window.setTimeout=new Proxy(window.setTimeout,{apply:function(t,th,a){
+      try{
+        if(typeof a[0]==='function'){
+          var dl=+a[1], i, src=null;
+          for(i=0;i<nanoList.length;i++){
+            var nn=nanoList[i];
+            if(nn.delay===null||dl===nn.delay){ if(src===null) src=Function.prototype.toString.call(a[0]); if(needleTest(nn.needle,src)){ a[1]=nn.boost; log('SL nano-stb '+dl+'ms -> '+nn.boost); break; } }
+          }
+          for(i=0;i<nosList.length;i++){
+            var ns=nosList[i];
+            if(ns.delay===null||dl===ns.delay){ if(src===null) src=Function.prototype.toString.call(a[0]); if(needleTest(ns.needle,src)){ a[0]=function(){}; log('SL nostif '+dl+'ms'); break; } }
+          }
+        }
+      }catch(e){}
+      return Reflect.apply(t,th,a);
+    }});
+  }catch(e){}
+}
+// rmnt: 条件に合う <script> の中身を空にする
+if(rmList.length){
+  try{
+    var rmCheck=function(node){
+      try{
+        if(!node||!node.nodeName) return;
+        var nm=String(node.nodeName).toLowerCase();
+        for(var i=0;i<rmList.length;i++){
+          if(rmList[i].node===nm){ var tx=node.textContent||''; if(tx&&needleTest(rmList[i].needle,tx)){ node.textContent=''; hit('rmnt '+nm); } }
+        }
+      }catch(e){}
+    };
+    var rmo=new MutationObserver(function(ms){ for(var i=0;i<ms.length;i++){ var ad=ms[i].addedNodes; for(var j=0;j<ad.length;j++) rmCheck(ad[j]); if(ms[i].target&&ms[i].type==='characterData') rmCheck(ms[i].target.parentNode); } });
+    rmo.observe(document,{childList:true,subtree:true,characterData:true});
+  }catch(e){}
+}
+// trusted-prevent-dom-bypass: iframe を作って「素の fetch」を取り出す手口を防ぐ(差し替えた fetch を iframe にも渡す)
+if(bypassList.length){
+  try{
+    var _ac=Node.prototype.appendChild;
+    Node.prototype.appendChild=new Proxy(_ac,{apply:function(t,th,a){
+      var r=Reflect.apply(t,th,a);
+      try{
+        var nd=a[0];
+        if(nd&&nd.contentWindow){
+          for(var i=0;i<bypassList.length;i++){ var pn=bypassList[i].t; if(pn&&window[pn]) { try{ nd.contentWindow[pn]=window[pn]; }catch(e){} } }
+        }
+      }catch(e){}
+      return r;
+    }});
+  }catch(e){}
+}
+}catch(e){ try{ log('SL error '+e); }catch(x){} }
+})();
+"""
 
     private const val JS = """
 (function(){
@@ -33,7 +375,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
-log('script start mode='+(@@PRUNE@@?'strong':'light')+' '+location.href.slice(0,80));
+log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
     if(!o||typeof o!=='object') return o;
@@ -63,6 +405,7 @@ if(PRUNE){
     Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){ return _ipr; },set:function(v){ _ipr=prune(v); }});
   }catch(e){}
 }
+@@SL@@
 // 診断+対策: 動画の切替中に使われるタイマーを記録する。
 // 強めのときだけ、「17000ms かつ bind された関数([native code])」のタイマーを即時に近づける
 // (uBlock Origin の公開ルール nano-stb, [native code], 17000, 0.001 と同じ考え方)

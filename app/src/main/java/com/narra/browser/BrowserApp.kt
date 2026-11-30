@@ -8,5 +8,7 @@ class BrowserApp : Application() {
         Prefs.init(this)
         UserScripts.init(this)
         AdBlocker.load(this)
+        YoutubeRules.load(this)
+        YoutubeRules.maybeAutoUpdate(this)
     }
 }

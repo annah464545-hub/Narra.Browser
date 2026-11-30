@@ -23,7 +23,10 @@ object Prefs {
     var deAmp: Boolean
         get() = sp.getBoolean("deamp", true)
         set(v) { sp.edit().putBoolean("deamp", v).apply() }
-    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去 */
+    var ytRulesUpdated: Long
+        get() = sp.getLong("yt_rules_updated", 0L)
+        set(v) { sp.edit().putLong("yt_rules_updated", v).apply() }
+    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去(独自方式) / 3=uBlock Origin のルールを実行 */
     var youtubeMode: Int
         get() = sp.getInt("yt_mode", 1)
         set(v) { sp.edit().putInt("yt_mode", v).apply() }
