@@ -28,34 +28,41 @@ object YtNative {
     private const val OS_VERSION = "26.6.0.23O770"
     private const val OS_UA_VERSION = "26_6_0"
     const val USER_AGENT = "com.google.visionos.youtube/$CLIENT_VERSION($DEVICE_MODEL; U; CPU visionOS $OS_UA_VERSION like Mac OS X; JP)"
+    private const val WEB_VERSION = "2.20260805.01.00"
+    private const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-    private const val MAX_HEIGHT = 1080
     private val rnd = SecureRandom()
     private val ID_RE = Regex("^[A-Za-z0-9_-]{11}$")
 
-    @Volatile var busy = false
     @Volatile var active = false
 
     @Volatile private var visitor: String? = null
     @Volatile private var visitorAt = 0L
 
+    class VideoOpt(val height: Int, val url: String)
+    class Sub(val url: String, val lang: String, val name: String, val auto: Boolean)
+
     /** 再生に使える URL の候補。内蔵プレイヤーが、うまくいかなければ次の候補に切り替える */
     class Resolved(
+        val videoId: String,
         val title: String,
         val label: String,
-        val videoUrl: String?,     // 映像のみ(音声と組み合わせる)
+        val videoOpts: List<VideoOpt>,   // 映像のみ(高い順)。音声と組み合わせる
         val audioUrl: String?,
-        val muxedUrl: String?,     // 映像と音声が一体の1本
+        val muxedUrl: String?,           // 映像と音声が一体の1本
         val hlsUrl: String?,
-        val live: Boolean
+        val live: Boolean,
+        val subs: List<Sub>
     )
+
+    class Next(val nextId: String?, val prevId: String?)
 
     /** 内蔵プレイヤーの経過メモ。戻ってきたとき、診断ログに出す */
     @Volatile var lastTrace: String = ""
 
     fun isId(s: String) = ID_RE.matches(s)
 
-    /** YouTube の URL から動画 ID を取り出す(watch?v= / youtu.be/ / shorts/ / live/ / embed/) */
+    /** YouTube の URL から動画 ID を取り出す(watch?v= / youtu.be/ / live/)。ショートは対象外 */
     fun idFromUrl(url: String): String? {
         return try {
             val u = android.net.Uri.parse(url)
@@ -63,8 +70,9 @@ object YtNative {
             val path = u.path ?: ""
             val id = when {
                 host == "youtu.be" -> path.trim('/').substringBefore('/')
-                path.startsWith("/shorts/") || path.startsWith("/live/") || path.startsWith("/embed/") -> path.split('/').getOrNull(2) ?: ""
-                else -> u.getQueryParameter("v") ?: ""
+                path.startsWith("/live/") -> path.split('/').getOrNull(2) ?: ""
+                path == "/watch" -> u.getQueryParameter("v") ?: ""
+                else -> ""
             }
             if (isId(id)) id else null
         } catch (_: Exception) { null }
@@ -90,8 +98,7 @@ object YtNative {
             .put("hl", "ja-JP")
             .put("gl", "JP")
             .put("utcOffsetMinutes", 0)
-        return JSONObject()
-            .put("client", client)
+        return JSONObject().put("client", client)
     }
 
     private fun body(visitorData: String?): JSONObject = JSONObject()
@@ -99,17 +106,16 @@ object YtNative {
             .put("request", JSONObject().put("internalExperimentFlags", JSONArray()).put("useSsl", true))
             .put("user", JSONObject().put("lockedSafetyMode", false)))
 
-    private fun post(url: String, json: JSONObject): String {
+    private fun post(url: String, json: JSONObject, headers: Map<String, String>): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15000
             c.readTimeout = 20000
             c.requestMethod = "POST"
             c.doOutput = true
-            c.setRequestProperty("User-Agent", USER_AGENT)
-            c.setRequestProperty("X-Goog-Api-Format-Version", "2")
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Accept-Language", "ja-JP,ja;q=0.9")
+            for ((k, v) in headers) c.setRequestProperty(k, v)
             val bytes = json.toString().toByteArray(Charsets.UTF_8)
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { it.write(bytes) }
@@ -123,15 +129,23 @@ object YtNative {
         }
     }
 
+    private val visionHeaders = mapOf("User-Agent" to USER_AGENT, "X-Goog-Api-Format-Version" to "2")
+
     private fun visitorData(): String {
         val v = visitor
         if (v != null && System.currentTimeMillis() - visitorAt < 30 * 60 * 1000L) return v
-        val text = post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", body(null))
+        val text = post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", body(null), visionHeaders)
         val vd = JSONObject(text).optJSONObject("responseContext")?.optString("visitorData") ?: ""
         if (vd.isEmpty()) throw Exception("visitorData を取得できません")
         visitor = vd
         visitorAt = System.currentTimeMillis()
         return vd
+    }
+
+    /** 再生を始める前に、通信の準備(visitorData の取得)だけ済ませておく。再生開始を早くする */
+    fun warmup() {
+        if (System.currentTimeMillis() - visitorAt < 20 * 60 * 1000L) return
+        Thread { try { visitorData() } catch (_: Exception) { } }.start()
     }
 
     private fun items(a: JSONArray?): List<JSONObject> {
@@ -143,11 +157,20 @@ object YtNative {
 
     private fun codecOf(mime: String): String = mime.substringAfter("codecs=\"", "").substringBefore('"')
 
+    private fun textOf(o: JSONObject?): String {
+        if (o == null) return ""
+        o.optString("simpleText").takeIf { it.isNotEmpty() }?.let { return it }
+        val runs = o.optJSONArray("runs") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text") ?: "")
+        return sb.toString()
+    }
+
     /** 動画 ID から、再生に使う URL を取得する(通信するので、メインスレッドでは呼ばない) */
     fun resolve(videoId: String): Resolved {
         val cpn = randomString(16)
         val b = body(visitorData()).put("videoId", videoId).put("cpn", cpn).put("contentCheckOk", true).put("racyCheckOk", true)
-        val text = post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=" + randomString(12) + "&id=" + videoId, b)
+        val text = post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=" + randomString(12) + "&id=" + videoId, b, visionHeaders)
         val resp = JSONObject(text)
         val ps = resp.optJSONObject("playabilityStatus")
         val status = ps?.optString("status") ?: ""
@@ -160,14 +183,26 @@ object YtNative {
         val hls = sd.optString("hlsManifestUrl", "")
 
         fun withCpn(u: String) = u + (if (u.contains('?')) "&" else "?") + "cpn=" + cpn
+
+        // 字幕(NewPipe と同じく、要求済みの形式指定と翻訳指定を取り除いて ttml を指定する)
+        val subs = ArrayList<Sub>()
+        val tracks = resp.optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")?.optJSONArray("captionTracks")
+        for (t in items(tracks)) {
+            val base = t.optString("baseUrl"); val lang = t.optString("languageCode"); val vss = t.optString("vssId")
+            if (base.isEmpty() || lang.isEmpty()) continue
+            val clean = base.replace(Regex("&fmt=[^&]*"), "").replace(Regex("&tlang=[^&]*"), "")
+            subs.add(Sub(clean + "&fmt=ttml", lang, textOf(t.optJSONObject("name")).ifEmpty { lang }, vss.startsWith("a.")))
+        }
+
+        if (live && hls.isNotEmpty()) return Resolved(videoId, title, "ライブ(HLS)", emptyList(), null, null, hls, true, subs)
+
         val adaptive = items(sd.optJSONArray("adaptiveFormats")).filter { it.optString("url").isNotEmpty() }
-
-        if (live && hls.isNotEmpty()) return Resolved(title, "ライブ(HLS)", null, null, null, hls, true)
-
-        val video = adaptive.filter {
+        val videoOpts = adaptive.filter {
             val m = it.optString("mimeType")
-            m.startsWith("video/mp4") && codecOf(m).startsWith("avc1") && it.optInt("height") in 1..MAX_HEIGHT
-        }.maxWithOrNull(compareBy<JSONObject>({ it.optInt("height") }, { it.optInt("bitrate") }))
+            m.startsWith("video/mp4") && codecOf(m).startsWith("avc1") && it.optInt("height") in 1..1080
+        }.groupBy { it.optInt("height") }
+            .map { (h, l) -> VideoOpt(h, withCpn(l.maxByOrNull { it.optInt("bitrate") }!!.optString("url"))) }
+            .sortedByDescending { it.height }
         val audio = adaptive.filter {
             val m = it.optString("mimeType")
             m.startsWith("audio/mp4") && !it.optString("xtags").contains("drc") &&
@@ -175,14 +210,54 @@ object YtNative {
         }.maxByOrNull { it.optInt("bitrate") }
         val muxed = items(sd.optJSONArray("formats")).filter { it.optString("url").isNotEmpty() && it.optString("mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
-        val v = if (video != null && audio != null) withCpn(video.optString("url")) else null
-        val a = if (video != null && audio != null) withCpn(audio.optString("url")) else null
+        val a = if (videoOpts.isNotEmpty() && audio != null) withCpn(audio.optString("url")) else null
         val m = muxed?.let { withCpn(it.optString("url")) }
         val h = if (hls.isNotEmpty()) hls else null
-        if (v == null && m == null && h == null) throw Exception("使える配信形式がありません(adaptive=" + adaptive.size + ")")
-        val label = (if (v != null) "分離 " + video!!.optInt("height") + "p+" + (audio!!.optInt("bitrate") / 1000) + "k" else "分離なし") +
-            (if (m != null) " 一体 " + muxed!!.optInt("height") + "p" else " 一体なし") + (if (h != null) " HLS有" else " HLS無")
-        return Resolved(title, label, v, a, m, h, false)
+        if ((videoOpts.isEmpty() || a == null) && m == null && h == null) throw Exception("使える配信形式がありません(adaptive=" + adaptive.size + ")")
+        val label = (if (a != null) "分離 " + videoOpts.joinToString("/") { it.height.toString() } + "p" else "分離なし") +
+            (if (m != null) " 一体あり" else " 一体なし") + (if (h != null) " HLS有" else " HLS無") + " 字幕" + subs.size
+        return Resolved(videoId, title, label, if (a != null) videoOpts else emptyList(), a, m, h, false, subs)
+    }
+
+    private fun findString(o: Any?, key: String): String? {
+        when (o) {
+            is JSONObject -> {
+                if (o.has(key) && o.opt(key) is String) return o.optString(key)
+                val it = o.keys()
+                while (it.hasNext()) findString(o.opt(it.next()), key)?.let { r -> return r }
+            }
+            is JSONArray -> for (i in 0 until o.length()) findString(o.opt(i), key)?.let { r -> return r }
+        }
+        return null
+    }
+
+    /** 次(と前)に再生する動画を調べる。再生リスト/ミックスはその並び、無ければ YouTube の自動再生の候補 */
+    fun nextInfo(videoId: String, listId: String?): Next {
+        val client = JSONObject().put("hl", "ja-JP").put("gl", "JP").put("clientName", "WEB").put("clientVersion", WEB_VERSION)
+            .put("originalUrl", "https://www.youtube.com").put("platform", "DESKTOP").put("utcOffsetMinutes", 0)
+        val b = JSONObject().put("context", JSONObject().put("client", client)
+            .put("request", JSONObject().put("internalExperimentFlags", JSONArray()).put("useSsl", true))
+            .put("user", JSONObject().put("lockedSafetyMode", false)))
+            .put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true)
+        if (!listId.isNullOrEmpty()) b.put("playlistId", listId)
+        val text = post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", b, mapOf(
+            "User-Agent" to WEB_UA, "Origin" to "https://www.youtube.com", "Referer" to "https://www.youtube.com",
+            "X-YouTube-Client-Name" to "1", "X-YouTube-Client-Version" to WEB_VERSION))
+        val tw = JSONObject(text).optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")
+        var nextId: String? = null
+        var prevId: String? = null
+        val list = items(tw?.optJSONObject("playlist")?.optJSONObject("playlist")?.optJSONArray("contents"))
+            .map { it.optJSONObject("playlistPanelVideoRenderer") }
+        val sel = list.indexOfFirst { it?.optBoolean("selected", false) == true }
+        if (sel >= 0) {
+            nextId = list.getOrNull(sel + 1)?.optString("videoId")?.takeIf { isId(it) }
+            prevId = list.getOrNull(sel - 1)?.optString("videoId")?.takeIf { isId(it) }
+        }
+        if (nextId == null) {
+            val sets = tw?.optJSONObject("autoplay")?.optJSONObject("autoplay")?.optJSONArray("sets")
+            nextId = findString(sets, "videoId")?.takeIf { isId(it) && it != videoId }
+        }
+        return Next(nextId, prevId)
     }
 
     private fun event(wv: WebView?, kind: String, msg: String) {
@@ -194,33 +269,20 @@ object YtNative {
         }
     }
 
-    /** 取得に成功したら、内蔵プレイヤーを開く。失敗したら何もせず、ページ側の再生を続ける */
-    fun launch(act: Activity, wv: WebView?, videoId: String, startSec: Int): Boolean {
-        if (busy || active || !isId(videoId)) return false
-        busy = true
-        Thread {
+    /** 内蔵プレイヤーを開く。動画の取得は、開いたプレイヤー側で行う(開始を早くするため) */
+    fun launch(act: Activity, wv: WebView?, videoId: String, listId: String?, startSec: Int): Boolean {
+        if (active || !isId(videoId)) return false
+        active = true
+        act.runOnUiThread {
             try {
-                val t0 = System.currentTimeMillis()
-                val r = resolve(videoId)
-                val ms = System.currentTimeMillis() - t0
-                Handler(Looper.getMainLooper()).post {
-                    busy = false
-                    if (act.isFinishing || act.isDestroyed) return@post
-                    try {
-                        act.startActivity(Intent(act, NativePlayerActivity::class.java)
-                            .putExtra("v", r.videoUrl).putExtra("a", r.audioUrl).putExtra("m", r.muxedUrl).putExtra("h", r.hlsUrl)
-                            .putExtra("live", r.live).putExtra("title", r.title).putExtra("startMs", startSec.coerceAtLeast(0) * 1000L))
-                        active = true
-                        event(wv, "start", r.label + " (取得 " + ms + "ms)")
-                    } catch (e: Exception) {
-                        event(wv, "fail", "画面を開けません: " + (e.message ?: ""))
-                    }
-                }
+                act.startActivity(Intent(act, NativePlayerActivity::class.java)
+                    .putExtra("id", videoId).putExtra("list", listId ?: "").putExtra("startMs", startSec.coerceAtLeast(0) * 1000L))
+                event(wv, "start", videoId)
             } catch (e: Exception) {
-                busy = false
-                event(wv, "fail", e.message ?: e.javaClass.simpleName)
+                active = false
+                event(wv, "end", "NOPLAY 画面を開けません: " + (e.message ?: ""))
             }
-        }.start()
+        }
         return true
     }
 
@@ -237,8 +299,8 @@ object YtNative {
 /** ページの JS から、内蔵プレイヤーでの再生を頼むための橋渡し(合言葉が合わないものは無視する) */
 class NativeBridge(private val act: Activity, private val wv: WebView) {
     @JavascriptInterface
-    fun play(tok: String, videoId: String, startSec: Int): Boolean {
+    fun play(tok: String, videoId: String, listId: String, startSec: Int): Boolean {
         if (tok != YtNative.token || !YtNative.isId(videoId)) return false
-        return YtNative.launch(act, wv, videoId, startSec)
+        return YtNative.launch(act, wv, videoId, listId.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{2,64}$")) }, startSec)
     }
 }

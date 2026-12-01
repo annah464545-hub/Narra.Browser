@@ -28,13 +28,14 @@ object YoutubeAds {
      *       3=uBlock Origin / AdGuard の公開ルールを常に実行(YouTube 向けのスクリプト指定。毎日更新できる)
      *       4=自動切替: ふだんは軽め。再生待ちの原因(広告の配信・長い待ち)を検知したときだけ、3 のルールを適用して動画を読み込み直す
      *       5=ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、広告の出ない取得方法(NewPipe と同じ)でアプリ内蔵のプレイヤーに切り替える
+     *       6=内蔵プレーヤー常用: 動画(watch / youtu.be / live)を選んだら、すべて内蔵プレイヤーで再生する。ショートはページのまま
      */
     fun js(mode: Int, rules: String = "[]"): String {
         val sl = if (mode == 3 || mode == 4) SL_JS.replace("@@RULES@@", rules) else ""
-        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; else -> "off" }
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; else -> "off" }
         return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
             .replace("@@SLON@@", if (mode == 3) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
-            .replace("@@NATIVE@@", if (mode == 5) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
+            .replace("@@NATIVE@@", if (mode == 5 || mode == 6) "true" else "false").replace("@@NATIVEALL@@", if (mode == 6) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
             .replace("@@SL@@", sl)
     }
 
@@ -404,7 +405,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
-var NATIVE=@@NATIVE@@, nativeOn=false, nativeVid='', nativeAt=0, SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
+var NATIVE=@@NATIVE@@, NATIVEALL=@@NATIVEALL@@, mainVid='', lastReq=null, bypassUntil=0, nativeOn=false, nativeVid='', nativeAt=0, SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
 log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -521,16 +522,59 @@ function escalate(why){
     SLON=false; log('ESCALATE not effective -> rules OFF (keep waiting, no reload)');
   },10000);
 }
-// ネイティブ併用: 広告が配信された動画を、アプリ内蔵のプレイヤーで再生する(アプリ側に依頼する)
+// ネイティブ併用/常用: 動画を、アプリ内蔵のプレイヤーで再生する(アプリ側に依頼する)
+function callNative(vid,list,st,why,href){
+  if(!NATIVE||nativeOn||Date.now()<bypassUntil) return false;
+  var now=Date.now();
+  if(why==='ad'){ if(nativeVid===vid&&now-nativeAt<120000) return false; } else if(nativeVid===vid&&now-nativeAt<2000) return false;
+  nativeVid=vid; nativeAt=now;
+  var ok=false;
+  try{ ok=!!(window.NarraNative&&window.NarraNative.play('@@NTOKEN@@',vid,list||'',st|0)); }catch(e){}
+  log('NATIVE request ('+why+') vid='+vid+' list='+(list||'-')+' start='+st+' accepted='+ok);
+  if(ok){
+    lastReq={vid:vid,why:why,href:href||'',at:now};
+    if(NATIVEALL){   // 常用: ページ側の再生が一瞬でも始まらないよう、すぐに止める
+      nativeOn=true;
+      var vs=document.querySelectorAll('video'); for(var i=0;i<vs.length;i++){ try{ vs[i].pause(); vs[i].muted=true; }catch(e){} }
+    }
+  }
+  return ok;
+}
+function qparam(search,k){ var m=new RegExp('[?&]'+k+'=([\\w-]+)').exec(search||''); return m?m[1]:''; }
 function tryNative(why){
   if(!NATIVE||nativeOn) return;
-  var vid=curVid(), now=Date.now();
-  if(!vid||(nativeVid===vid&&now-nativeAt<120000)) return;   // 同じ動画では、2分に1回まで
-  nativeVid=vid; nativeAt=now;
-  var ts=parseInt((/[?&]t=(\d+)/.exec(location.search)||[])[1],10)||0;
-  var st=Math.max(ts,Math.floor(mainT)), ok=false;
-  try{ ok=!!(window.NarraNative&&window.NarraNative.play('@@NTOKEN@@',vid,st)); }catch(e){}
-  log('NATIVE request ('+why+') vid='+vid+' start='+st+' accepted='+ok);
+  var vid=curVid(); if(!vid) return;
+  var ts=parseInt(qparam(location.search,'t'),10)||0;
+  callNative(vid,qparam(location.search,'list'),Math.max(ts,Math.floor(mainT)),why,'');
+}
+// リンクの行き先が YouTube の動画(watch / youtu.be / live)なら、その動画の ID と再生リストを返す(ショートは対象外)
+function parseHref(h){
+  try{
+    var u=new URL(h,location.href), host=u.hostname.replace(/^(www\.|m\.)/,''), id='';
+    if(host==='youtu.be') id=u.pathname.split('/')[1]||'';
+    else if(host==='youtube.com'){
+      if(u.pathname==='/watch') id=u.searchParams.get('v')||'';
+      else if(u.pathname.indexOf('/live/')===0) id=u.pathname.split('/')[2]||'';
+    }
+    if(!/^[\w-]{11}$/.test(id)) return null;
+    var t=parseInt((u.searchParams.get('t')||'').replace(/s$/,''),10)||0;
+    return {v:id,l:u.searchParams.get('list')||'',t:t,href:u.href};
+  }catch(e){ return null; }
+}
+if(NATIVEALL){
+  document.addEventListener('click',function(e){
+    try{
+      if(nativeOn||Date.now()<bypassUntil) return;
+      var el=e.target, a=null;
+      while(el&&el!==document){ if(el.tagName==='A'&&el.getAttribute('href')){ a=el; break; } el=el.parentNode; }
+      if(!a) return;
+      var r=parseHref(a.href); if(!r) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      callNative(r.v,r.l,r.t,'click',r.href);
+    }catch(x){}
+  },true);
+  // 動画のページを直接開いたとき(URL入力・外部リンクなど)
+  try{ var r0=parseHref(location.href); if(r0) callNative(r0.v,r0.l,r0.t,'page',''); }catch(e){}
 }
 window.__narraNativeEvent=function(kind,msg){
   try{
@@ -541,6 +585,12 @@ window.__narraNativeEvent=function(kind,msg){
     } else if(kind==='end'){
       nativeOn=false;
       var vv=document.querySelectorAll('video'); for(var j=0;j<vv.length;j++){ try{ vv[j].muted=false; }catch(e){} }
+      // 1度も再生できなかったときは、いつものページ再生に戻す(しばらくは横取りしない)
+      if(NATIVEALL&&msg&&msg.indexOf('NOPLAY')===0&&lastReq){
+        bypassUntil=Date.now()+60000; log('NATIVE failed -> normal page playback');
+        if(lastReq.why==='click'&&lastReq.href) location.href=lastReq.href;
+        else { for(var k=0;k<vv.length;k++){ try{ vv[k].play(); }catch(e){} } }
+      }
     }
   }catch(e){}
 };
@@ -602,6 +652,7 @@ function tick(){
       adActive=false; v.muted=prevMuted; v.playbackRate=prevRate;
       log('AD END after '+(Date.now()-adSince)+'ms');
     }
+    var cvid=curVid(); if(cvid!==mainVid){ mainVid=cvid; mainT=0; }   // 動画が変わったら、前の動画の位置は捨てる
     if(!isAd(p)&&v&&v.currentTime>0) mainT=v.currentTime;
     var c=document.querySelector('.ytp-ad-overlay-close-button');
     if(c) c.click();

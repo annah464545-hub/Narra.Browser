@@ -108,12 +108,13 @@ class SettingsActivity : Activity() {
             "強め: さらに広告データも除去(独自方式。動画ごとに待たされることがある)",
             "リスト方式: uBlock Origin / AdGuard の YouTube ルールを常に実行(毎日自動更新)",
             "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけ、リスト方式のルールで読み込み直す(実験的・不安定)",
-            "ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、NewPipe と同じ方法で広告なしのまま内蔵プレイヤーで再生(おすすめ・実験的)"
+            "ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、NewPipe と同じ方法で広告なしのまま内蔵プレイヤーで再生(実験的)",
+            "内蔵プレーヤー常用: 動画を選んだら、すべて内蔵プレイヤーで再生(広告なし・字幕/画質/次の動画に対応。実験的)"
         )
-        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 5)]) {
+        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 6)]) {
             // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
             AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 5)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
+                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 6)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
         ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
@@ -154,7 +155,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.2.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.3.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

@@ -26,7 +26,7 @@ object Prefs {
     var ytRulesUpdated: Long
         get() = sp.getLong("yt_rules_updated", 0L)
         set(v) { sp.edit().putLong("yt_rules_updated", v).apply() }
-    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去(独自方式) / 3=uBlock Origin / AdGuard のルールを常に実行 / 4=自動切替(ふだんは軽め。待ちの原因を検知したときだけルールを適用) */
+    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去(独自方式) / 3=uBlock Origin / AdGuard のルールを常に実行 / 4=自動切替(ふだんは軽め。待ちの原因を検知したときだけルールを適用) / 5=ネイティブ併用 / 6=内蔵プレーヤー常用 */
     var youtubeMode: Int
         get() = sp.getInt("yt_mode", 1)
         set(v) { sp.edit().putInt("yt_mode", v).apply() }

@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
+        if (Prefs.youtubeMode >= 5) YtNative.warmup()   // 再生開始を早くする準備
         for (t in tabs) {
             val wv = t.webView ?: continue
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
@@ -749,7 +750,7 @@ class MainActivity : ComponentActivity() {
         val wv = t.webView ?: return
         wv.evaluateJavascript("(function(){var v=document.querySelector('video.html5-main-video')||document.querySelector('video');return v?Math.floor(v.currentTime||0):0})()") { r ->
             val sec = r?.trim()?.toIntOrNull() ?: 0
-            if (!YtNative.launch(this, wv, id, sec)) toast("ネイティブ再生を準備中、または再生中です")
+            if (!YtNative.launch(this, wv, id, try { android.net.Uri.parse(url).getQueryParameter("list") } catch (_: Exception) { null }, sec)) toast("ネイティブ再生を準備中、または再生中です")
         }
     }
 
