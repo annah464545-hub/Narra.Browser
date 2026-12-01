@@ -39,13 +39,19 @@ object YtNative {
     @Volatile private var visitor: String? = null
     @Volatile private var visitorAt = 0L
 
+    /** 再生に使える URL の候補。内蔵プレイヤーが、うまくいかなければ次の候補に切り替える */
     class Resolved(
         val title: String,
-        val kind: String,          // "merge"(映像+音声) / "muxed"(1本) / "hls"
-        val url1: String,          // merge: 映像 / muxed: 本体 / hls: マニフェスト
-        val url2: String?,         // merge: 音声
-        val label: String
+        val label: String,
+        val videoUrl: String?,     // 映像のみ(音声と組み合わせる)
+        val audioUrl: String?,
+        val muxedUrl: String?,     // 映像と音声が一体の1本
+        val hlsUrl: String?,
+        val live: Boolean
     )
+
+    /** 内蔵プレイヤーの経過メモ。戻ってきたとき、診断ログに出す */
+    @Volatile var lastTrace: String = ""
 
     fun isId(s: String) = ID_RE.matches(s)
 
@@ -156,7 +162,7 @@ object YtNative {
         fun withCpn(u: String) = u + (if (u.contains('?')) "&" else "?") + "cpn=" + cpn
         val adaptive = items(sd.optJSONArray("adaptiveFormats")).filter { it.optString("url").isNotEmpty() }
 
-        if (live && hls.isNotEmpty()) return Resolved(title, "hls", hls, null, "ライブ(HLS)")
+        if (live && hls.isNotEmpty()) return Resolved(title, "ライブ(HLS)", null, null, null, hls, true)
 
         val video = adaptive.filter {
             val m = it.optString("mimeType")
@@ -167,15 +173,16 @@ object YtNative {
             m.startsWith("audio/mp4") && !it.optString("xtags").contains("drc") &&
                 (it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) != false)
         }.maxByOrNull { it.optInt("bitrate") }
-        if (video != null && audio != null) {
-            return Resolved(title, "merge", withCpn(video.optString("url")), withCpn(audio.optString("url")),
-                "avc1 " + video.optInt("height") + "p + m4a " + (audio.optInt("bitrate") / 1000) + "k")
-        }
         val muxed = items(sd.optJSONArray("formats")).filter { it.optString("url").isNotEmpty() && it.optString("mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
-        if (muxed != null) return Resolved(title, "muxed", withCpn(muxed.optString("url")), null, "muxed " + muxed.optInt("height") + "p")
-        if (hls.isNotEmpty()) return Resolved(title, "hls", hls, null, "HLS")
-        throw Exception("使える配信形式がありません(adaptive=" + adaptive.size + ")")
+        val v = if (video != null && audio != null) withCpn(video.optString("url")) else null
+        val a = if (video != null && audio != null) withCpn(audio.optString("url")) else null
+        val m = muxed?.let { withCpn(it.optString("url")) }
+        val h = if (hls.isNotEmpty()) hls else null
+        if (v == null && m == null && h == null) throw Exception("使える配信形式がありません(adaptive=" + adaptive.size + ")")
+        val label = (if (v != null) "分離 " + video!!.optInt("height") + "p+" + (audio!!.optInt("bitrate") / 1000) + "k" else "分離なし") +
+            (if (m != null) " 一体 " + muxed!!.optInt("height") + "p" else " 一体なし") + (if (h != null) " HLS有" else " HLS無")
+        return Resolved(title, label, v, a, m, h, false)
     }
 
     private fun event(wv: WebView?, kind: String, msg: String) {
@@ -201,8 +208,8 @@ object YtNative {
                     if (act.isFinishing || act.isDestroyed) return@post
                     try {
                         act.startActivity(Intent(act, NativePlayerActivity::class.java)
-                            .putExtra("kind", r.kind).putExtra("u1", r.url1).putExtra("u2", r.url2)
-                            .putExtra("title", r.title).putExtra("startMs", startSec.coerceAtLeast(0) * 1000L))
+                            .putExtra("v", r.videoUrl).putExtra("a", r.audioUrl).putExtra("m", r.muxedUrl).putExtra("h", r.hlsUrl)
+                            .putExtra("live", r.live).putExtra("title", r.title).putExtra("startMs", startSec.coerceAtLeast(0) * 1000L))
                         active = true
                         event(wv, "start", r.label + " (取得 " + ms + "ms)")
                     } catch (e: Exception) {
@@ -221,7 +228,9 @@ object YtNative {
     fun notifyEnd(wvs: List<WebView?>) {
         if (!active) return
         active = false
-        wvs.forEach { event(it, "end", "") }
+        val tr = lastTrace
+        lastTrace = ""
+        wvs.forEach { event(it, "end", tr) }
     }
 }
 
