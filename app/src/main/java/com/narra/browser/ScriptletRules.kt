@@ -8,6 +8,8 @@ object ScriptletRules {
     class Rule(val hosts: List<String>, val name: String, val args: List<String>)
 
     private val LINE = Regex("^([^#!\\s][^#]*?)##\\+js\\((.*)\\)\\s*$")
+    /** AdGuard 形式: example.com#%#//scriptlet('名前', '引数', …) */
+    private val AG_LINE = Regex("^([^#!\\s][^#]*?)#%#//scriptlet\\((.*)\\)\\s*$")
 
     fun isYoutubeHost(h: String): Boolean =
         h == "youtube.com" || h.endsWith(".youtube.com") ||
@@ -60,16 +62,51 @@ object ScriptletRules {
         return out
     }
 
+    /** AdGuard 形式の引数を分ける。'…' または "…" で囲まれ、中の \' や \" は引用符そのもの。それ以外の \ は(正規表現のために)そのまま残す */
+    fun splitAgArgs(s: String): List<String> {
+        val out = ArrayList<String>()
+        val n = s.length
+        var i = 0
+        while (i < n) {
+            while (i < n && (s[i] == ' ' || s[i] == ',')) i++
+            if (i >= n) break
+            val c = s[i]
+            if (c == '\'' || c == '"') {
+                val sb = StringBuilder()
+                var k = i + 1
+                while (k < n) {
+                    val d = s[k]
+                    if (d == '\\' && k + 1 < n) {
+                        if (s[k + 1] == c) { sb.append(c); k += 2; continue }
+                        sb.append(d).append(s[k + 1]); k += 2; continue
+                    }
+                    if (d == c) break
+                    sb.append(d)
+                    k++
+                }
+                out.add(sb.toString())
+                i = k + 1
+            } else {
+                var k = i
+                while (k < n && s[k] != ',') k++
+                out.add(s.substring(i, k).trim())
+                i = k + 1
+            }
+        }
+        return out
+    }
+
     fun parse(text: String): List<Rule> {
         val out = ArrayList<Rule>()
         for (raw in text.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty() || line[0] == '!') continue
-            if (!line.contains("##+js(")) continue
-            val m = LINE.find(line) ?: continue
+            val ag = !line.contains("##+js(") && line.contains("#%#//scriptlet(")
+            if (!ag && !line.contains("##+js(")) continue
+            val m = (if (ag) AG_LINE else LINE).find(line) ?: continue
             val hosts = m.groupValues[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }
             if (hosts.none { !it.startsWith("~") && isYoutubeHost(it.lowercase()) }) continue
-            val args = splitArgs(m.groupValues[2])
+            val args = if (ag) splitAgArgs(m.groupValues[2]) else splitArgs(m.groupValues[2])
             if (args.isEmpty() || args[0].isEmpty()) continue
             out.add(Rule(hosts, args[0], args.drop(1)))
         }

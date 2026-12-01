@@ -106,15 +106,17 @@ class SettingsActivity : Activity() {
             "オフ",
             "軽め: 広告を自動スキップ・広告枠を隠す",
             "強め: さらに広告データも除去(独自方式。動画ごとに待たされることがある)",
-            "リスト方式: uBlock Origin の YouTube ルールを実行(毎日自動更新・おすすめ)"
+            "リスト方式: uBlock Origin / AdGuard の YouTube ルールを常に実行(毎日自動更新)",
+            "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけ、リスト方式のルールで読み込み直す(おすすめ)"
         )
-        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 3)]) {
+        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 4)]) {
             // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
             AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 3)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
+                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 4)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
         ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
+        switchRow("AdGuard のルールも使う", "リスト方式・自動切替のとき、uBlock Origin に加えて AdGuard の YouTube 向けルールも使います。動画が読み込まれない場合はオフにしてください", Prefs.ytAdguard) { Prefs.ytAdguard = it; ytRulesInfo.text = ytRulesText() }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
 
         header("広告ブロックのフィルター")
@@ -151,13 +153,13 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.1.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.1.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {
         val t = Prefs.ytRulesUpdated
         val last = if (t == 0L) "内蔵のルール" else "最終更新 " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(t))
-        return "$last ／ ルール ${YoutubeRules.count} 件(「リスト方式」のとき使われます)"
+        return "$last ／ ルール ${YoutubeRules.count} 件(「リスト方式」「自動切替」のとき使われます)"
     }
 
     private fun updateYtRules() {

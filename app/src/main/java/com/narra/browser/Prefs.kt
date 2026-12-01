@@ -26,10 +26,14 @@ object Prefs {
     var ytRulesUpdated: Long
         get() = sp.getLong("yt_rules_updated", 0L)
         set(v) { sp.edit().putLong("yt_rules_updated", v).apply() }
-    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去(独自方式) / 3=uBlock Origin のルールを実行 */
+    /** YouTube の広告対策: 0=オフ / 1=自動スキップ＋広告枠の非表示 / 2=さらに広告データも除去(独自方式) / 3=uBlock Origin / AdGuard のルールを常に実行 / 4=自動切替(ふだんは軽め。待ちの原因を検知したときだけルールを適用) */
     var youtubeMode: Int
         get() = sp.getInt("yt_mode", 1)
         set(v) { sp.edit().putInt("yt_mode", v).apply() }
+    /** YouTube のリスト方式で、AdGuard のルールも使うか */
+    var ytAdguard: Boolean
+        get() = sp.getBoolean("yt_adguard", true)
+        set(v) { sp.edit().putBoolean("yt_adguard", v).apply() }
     var blockThirdPartyCookies: Boolean
         get() = sp.getBoolean("block3pc", false)
         set(v) { sp.edit().putBoolean("block3pc", v).apply() }

@@ -25,12 +25,15 @@ object YoutubeAds {
 
     /**
      * mode: 1=自動スキップと広告枠の非表示のみ / 2=さらに広告データも除去(独自方式) /
-     *       3=uBlock Origin の公開ルールを実行(YouTube 向けのスクリプト指定。毎日更新できる)
+     *       3=uBlock Origin / AdGuard の公開ルールを常に実行(YouTube 向けのスクリプト指定。毎日更新できる)
+     *       4=自動切替: ふだんは軽め。再生待ちの原因(広告の配信・長い待ち)を検知したときだけ、3 のルールを適用して動画を読み込み直す
      */
     fun js(mode: Int, rules: String = "[]"): String {
         val sl = if (mode >= 3) SL_JS.replace("@@RULES@@", rules) else ""
-        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; else -> "off" }
-        return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name).replace("@@SL@@", sl)
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; else -> "off" }
+        return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
+            .replace("@@SLON@@", if (mode == 3) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
+            .replace("@@SL@@", sl)
     }
 
     /** uBlock Origin のスクリプトレット(set / json-prune / json-prune-fetch-response / json-edit-fetch-response など)を、自前で再現した実行部分 */
@@ -43,7 +46,7 @@ var DL=String.fromCharCode(36);
 var origParse=JSON.parse;
 var origSetTimeout=window.setTimeout;
 var hitLogged={};
-function hit(k){ if(!hitLogged[k]){ hitLogged[k]=1; log('SL hit '+k); } }
+function hit(k){ if(!hitLogged[k]){ hitLogged[k]=1; log('SL hit '+k); } winUntil=Date.now()+25000; wLog=0; }
 function hostOk(list){
   var pos=false;
   for(var i=0;i<list.length;i++){
@@ -180,6 +183,8 @@ function reFrom(pattern,flagsDefault){
 }
 function register(r){
   var a=r.a, n=r.n;
+  if(AUTO&&(n==='set'||n==='set-constant'||n==='nano-stb'||n==='nano-setTimeout-booster'||n==='nostif'||n==='no-setTimeout-if'||n==='setTimeout-defuser'||n==='rmnt'||n==='remove-node-text'||n==='trusted-prevent-dom-bypass')){ dormant++; return true; }
+  if(n==='trusted-replace-outbound-text'){ return true; }   // 「広告なし」の印の追加。下の noad で同じことをするので、ここでは何もしない
   if(n==='set'||n==='set-constant'){ setList.push({parts:String(a[0]).split('.'),val:parseVal(a[1])}); return true; }
   if(n==='json-prune'){ jpRules.push({paths:pathsOf(a[0]),req:pathsOf(a[1])}); return true; }
   if(n==='json-prune-fetch-response'){ fRules.push({kind:'prune',paths:pathsOf(a[0]),req:pathsOf(a[1]),url:matchSpec(a,2)}); return true; }
@@ -200,7 +205,7 @@ function register(r){
   if(n==='trusted-prevent-dom-bypass'){ bypassList.push({m:a[0],t:a[1]}); return true; }
   return false;
 }
-var seen={}, applied=0;
+var seen={}, applied=0, dormant=0;
 for(var ri=0;ri<RULES.length;ri++){
   var rule=RULES[ri];
   if(!hostOk(rule.h)) continue;
@@ -212,8 +217,25 @@ for(var ri=0;ri<RULES.length;ri++){
   else if(!unsupported[rule.n]){ unsupported[rule.n]=1; }
 }
 var un=[]; for(var un1 in unsupported) un.push(un1);
-log('SL rules for '+H+': applied='+applied+(un.length?' unsupported='+un.join(','):''));
+log('SL rules for '+H+': applied='+applied+(AUTO?' (page-load rules skipped:'+dormant+')':'')+(un.length?' unsupported='+un.join(','):''));
 
+// 「広告なし」の印: 動画情報の要求に isInlinePlaybackNoAd=true を足す(uBlock Origin 公開ルールと同じ)。
+// 広告が配信されなければ、YouTube が広告の長さの約8割ぶん動画の開始を遅らせる「見せかけの読み込み待ち」も起きない
+var noadN=0;
+function fixBody(s){
+  if(!SLON||typeof s!=='string') return s;
+  if(s.indexOf('contentPlaybackContext":{')<0||s.indexOf('isInlinePlaybackNoAd')>=0) return s;
+  noadN++; if(noadN<=3) log('SL noad flag #'+noadN);
+  return s.replace('contentPlaybackContext":{','contentPlaybackContext":{"isInlinePlaybackNoAd":true,');
+}
+try{
+  var origStr=JSON.stringify;
+  JSON.stringify=new Proxy(origStr,{apply:function(t,th,a){ var r=Reflect.apply(t,th,a); try{ return fixBody(r); }catch(e){ return r; } }});
+}catch(e){}
+try{
+  var origAssign=Object.assign;
+  Object.assign=new Proxy(origAssign,{apply:function(t,th,a){ var r=Reflect.apply(t,th,a); try{ if(SLON&&a.length===3&&r&&typeof r.body==='string'){ var nb=fixBody(r.body); if(nb!==r.body) r.body=nb; } }catch(e){} return r; }});
+}catch(e){}
 // set / set-constant(同じ根の指定はまとめて、一度だけ定義する)
 (function(){
   var byRoot={}, k;
@@ -242,13 +264,14 @@ if(jpRules.length){
   try{
     JSON.parse=new Proxy(origParse,{apply:function(t,th,a){
       var r=Reflect.apply(t,th,a);
-      try{ if(r&&typeof r==='object'){ for(var i=0;i<jpRules.length;i++){ if(pruneAll(r,jpRules[i])) hit('json-prune'); } } }catch(e){}
+      try{ if(SLON&&r&&typeof r==='object'){ for(var i=0;i<jpRules.length;i++){ if(pruneAll(r,jpRules[i])) hit('json-prune'); } } }catch(e){}
       return r;
     }});
   }catch(e){}
 }
 // 応答の本文を、ルールに従って書き換える(fetch / XHR 共通)
 function rewrite(rules,url,text){
+  if(!SLON) return null;
   var cur=text, changed=false;
   for(var i=0;i<rules.length;i++){
     var r=rules[i];
@@ -272,11 +295,14 @@ if(fRules.length&&window.fetch){
     window.fetch=new Proxy(_fetch,{apply:function(t,th,a){
       var p=Reflect.apply(t,th,a);
       var url=''; try{ var x=a[0]; url=(typeof x==='string')?x:((x&&x.url)?x.url:String(x)); }catch(e){}
+      if(!SLON||url.indexOf('googlevideo.com')>=0||url.indexOf('/videoplayback')>=0) return p;
       var any=false; for(var i=0;i<fRules.length;i++){ if(urlTest(fRules[i].url,url)){ any=true; break; } }
       if(!any) return p;
       return p.then(function(resp){
         try{
           if(!resp||resp.type==='opaque'||resp.type==='opaqueredirect'||resp.status===204||resp.status===205||resp.status===304||resp.status<200) return resp;
+          var ct=''; try{ ct=String(resp.headers.get('content-type')||''); }catch(e){}
+          if(ct&&!/json|text|javascript|xml/i.test(ct)) return resp;   // 動画などの大きなデータは、全部読み終えるまで止めてしまうので触らない
           return resp.clone().text().then(function(txt){
             var out=rewrite(fRules,url,txt);
             if(out===null) return resp;
@@ -375,6 +401,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
+var SLON=@@SLON@@, AUTO=@@AUTO@@, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
 log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -444,7 +471,7 @@ try{
     document.addEventListener(evs[k],function(e){
       try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ if(e.type==='loadstart'){ recovered=false; lastT=-1; lastMove=Date.now(); if(!(pl0()))waitSince=Date.now(); } var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); if(e.type==='emptied'&&!ad&&!switchStart){ switchStart=Date.now(); }
           if(e.type==='playing'&&!ad){ if(switchStart){ var dt=(Date.now()-switchStart)/1000; log('WAIT '+dt.toFixed(1)+'s (切替から再生まで)'); switchStart=0; } waitSince=0; }
-          if(e.type==='playing'&&!ad&&winUntil){ log('switch done'); winUntil=0; } log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
+          if(e.type==='playing'&&!ad&&winUntil){ log('switch done'); winUntil=0; } if(e.type==='playing'&&!ad&&AUTO&&SLON) disarmSoon(); log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
     },true);
   }
 }catch(e){}
@@ -463,6 +490,32 @@ try{
     }
   }).observe({type:'resource',buffered:true});
 }catch(e){}
+// 自動切替: 待ちの原因(広告の配信・長い待ち)を見つけたときだけルールを入れ、その動画を読み込み直す
+function curVid(){
+  try{
+    var m=/[?&]v=([\w-]{6,})/.exec(location.search); if(m) return m[1];
+    var pp=document.getElementById('movie_player'); var d=pp&&pp.getVideoData&&pp.getVideoData(); return (d&&d.video_id)||'';
+  }catch(e){ return ''; }
+}
+function escalate(why){
+  if(!AUTO) return;
+  var vid=curVid(), now=Date.now();
+  if(!vid||(escVid===vid&&now-escAt<60000)) return;   // 同じ動画では、60秒に1回まで
+  escVid=vid; escAt=now; SLON=true; armedAt=now;
+  var ok=false;
+  try{
+    var pp=document.getElementById('movie_player');
+    if(pp&&typeof pp.loadVideoById==='function'){
+      var ts=parseInt((/[?&]t=(\d+)/.exec(location.search)||[])[1],10)||0;
+      pp.loadVideoById({videoId:vid,startSeconds:Math.max(ts,Math.floor(mainT))}); ok=true;
+    }
+  }catch(e){}
+  log('ESCALATE ('+why+') rules ON, reload via player='+ok);
+}
+function disarmSoon(){
+  var at=armedAt;
+  setTimeout(function(){ if(SLON&&AUTO&&armedAt===at&&!adActive){ SLON=false; log('rules OFF (back to light)'); } },3000);
+}
 var adActive=false, adSince=0, lastLog=0, prevMuted=false, prevRate=1, recovered=false, lastT=-1, lastMove=0;
 function isAd(p){ return !!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting'))); }
 function findSkip(){
@@ -485,6 +538,7 @@ function tick(){
       if(!adActive){
         adActive=true; adSince=now; prevMuted=v.muted; prevRate=v.playbackRate; recovered=false; lastT=-1; lastMove=now;
         log('AD START dur='+v.duration+' t='+v.currentTime+' ready='+v.readyState);
+        escalate('ad');
       }
       v.muted=true;
       try{ if(v.playbackRate!==16) v.playbackRate=16; }catch(e){}
@@ -515,6 +569,7 @@ function tick(){
       adActive=false; v.muted=prevMuted; v.playbackRate=prevRate;
       log('AD END after '+(Date.now()-adSince)+'ms');
     }
+    if(!isAd(p)&&v&&v.currentTime>0) mainT=v.currentTime;
     var c=document.querySelector('.ytp-ad-overlay-close-button');
     if(c) c.click();
   }catch(e){}
@@ -526,6 +581,7 @@ setInterval(function(){
     var now=Date.now();
     if(now-waitSince>3000&&now-lastWaitLog>2000){
       lastWaitLog=now;
+      if(now-waitSince>4000) escalate('wait');
       var v=document.querySelector('video.html5-main-video')||document.querySelector('video');
       var q=document.querySelector('.html5-video-player');
       log('WAITING '+((now-waitSince)/1000).toFixed(0)+'s ready='+(v?v.readyState:'-')+' net='+(v?v.networkState:'-')+' cls='+(q?String(q.className).replace(/\\s+/g,' ').slice(0,90):'-'));
