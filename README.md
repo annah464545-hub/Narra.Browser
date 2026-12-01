@@ -11,6 +11,7 @@ Narra.TV for Android の「サイトで見る」(WebView)の設定(DRM許可・U
 - アドオン: Tampermonkey 形式の .user.js(@match/@include/@exclude/@run-at、GM_getValue/GM_setValue/GM_addStyle/GM_xmlhttpRequest/GM_openInTab など)
   - 追加方法: .user.js のリンクを開く / URL を入力 / コードを貼り付け / ファイルから
 - YouTube の広告対策(設定で選択): 軽め(自動スキップ) / 強め(独自方式で広告データを除去) / リスト方式(uBlock Origin と AdGuard の公開ルールのうち YouTube 向けを常に実行。毎日自動更新) / 自動切替(ふだんは軽め。再生待ちの原因を見つけたときだけリスト方式のルールを適用して、その動画を読み込み直す)
+  - ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、NewPipe と同じ方法(アプリ用の内部 API で動画の URL を直接取得)で、アプリ内蔵のプレイヤー(Media3)で再生します。メニューの「この動画をネイティブで再生」で、いつでも手動で試せます
   - 動作の経過は、メニューの「YouTube の診断ログを見る」で確認できます
   - AdGuard のルールは、設定でオフにできます
 - Widevine(DRM)の権限は https のサイトに許可(Rチャンネルなどの視聴用)

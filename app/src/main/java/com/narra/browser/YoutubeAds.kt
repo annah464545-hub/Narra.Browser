@@ -27,12 +27,14 @@ object YoutubeAds {
      * mode: 1=自動スキップと広告枠の非表示のみ / 2=さらに広告データも除去(独自方式) /
      *       3=uBlock Origin / AdGuard の公開ルールを常に実行(YouTube 向けのスクリプト指定。毎日更新できる)
      *       4=自動切替: ふだんは軽め。再生待ちの原因(広告の配信・長い待ち)を検知したときだけ、3 のルールを適用して動画を読み込み直す
+     *       5=ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、広告の出ない取得方法(NewPipe と同じ)でアプリ内蔵のプレイヤーに切り替える
      */
     fun js(mode: Int, rules: String = "[]"): String {
-        val sl = if (mode >= 3) SL_JS.replace("@@RULES@@", rules) else ""
-        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; else -> "off" }
+        val sl = if (mode == 3 || mode == 4) SL_JS.replace("@@RULES@@", rules) else ""
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; else -> "off" }
         return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
             .replace("@@SLON@@", if (mode == 3) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
+            .replace("@@NATIVE@@", if (mode == 5) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
             .replace("@@SL@@", sl)
     }
 
@@ -402,7 +404,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
-var SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
+var NATIVE=@@NATIVE@@, nativeOn=false, nativeVid='', nativeAt=0, SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
 log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -519,6 +521,29 @@ function escalate(why){
     SLON=false; log('ESCALATE not effective -> rules OFF (keep waiting, no reload)');
   },10000);
 }
+// ネイティブ併用: 広告が配信された動画を、アプリ内蔵のプレイヤーで再生する(アプリ側に依頼する)
+function tryNative(why){
+  if(!NATIVE||nativeOn) return;
+  var vid=curVid(), now=Date.now();
+  if(!vid||(nativeVid===vid&&now-nativeAt<120000)) return;   // 同じ動画では、2分に1回まで
+  nativeVid=vid; nativeAt=now;
+  var ts=parseInt((/[?&]t=(\d+)/.exec(location.search)||[])[1],10)||0;
+  var st=Math.max(ts,Math.floor(mainT)), ok=false;
+  try{ ok=!!(window.NarraNative&&window.NarraNative.play('@@NTOKEN@@',vid,st)); }catch(e){}
+  log('NATIVE request ('+why+') vid='+vid+' start='+st+' accepted='+ok);
+}
+window.__narraNativeEvent=function(kind,msg){
+  try{
+    log('NATIVE '+kind+(msg?' '+msg:''));
+    if(kind==='start'){
+      nativeOn=true;
+      var vs=document.querySelectorAll('video'); for(var i=0;i<vs.length;i++){ try{ vs[i].pause(); }catch(e){} }
+    } else if(kind==='end'){
+      nativeOn=false;
+      var vv=document.querySelectorAll('video'); for(var j=0;j<vv.length;j++){ try{ vv[j].muted=false; }catch(e){} }
+    }
+  }catch(e){}
+};
 function disarmSoon(){
   var at=armedAt;
   setTimeout(function(){ if(SLON&&AUTO&&armedAt===at&&!adActive){ SLON=false; log('rules OFF (back to light)'); } },3000);
@@ -540,12 +565,13 @@ function tick(){
   try{
     var p=document.querySelector('.html5-video-player');
     var v=document.querySelector('video.html5-main-video')||document.querySelector('video');
+    if(nativeOn){ if(v&&!v.paused){ try{ v.pause(); }catch(e){} } return; }   // アプリ内蔵のプレイヤーで再生中は、ページ側を止めておく
     if(isAd(p)&&v){
       var now=Date.now();
       if(!adActive){
         adActive=true; adSince=now; prevMuted=v.muted; prevRate=v.playbackRate; recovered=false; lastT=-1; lastMove=now;
         log('AD START dur='+v.duration+' t='+v.currentTime+' ready='+v.readyState);
-        escalate('ad');
+        escalate('ad'); tryNative('ad');
       }
       v.muted=true;
       try{ if(v.playbackRate!==16) v.playbackRate=16; }catch(e){}

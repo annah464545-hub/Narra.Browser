@@ -348,6 +348,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
+        wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
         wv.setDownloadListener { url, ua, cd, mime, _ ->
@@ -380,6 +381,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
         for (t in tabs) {
             val wv = t.webView ?: continue
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
@@ -732,12 +734,23 @@ class MainActivity : ComponentActivity() {
             })
             items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
+            if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
         }
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    /** メニューから: いま開いている YouTube の動画を、内蔵プレイヤーで再生する */
+    private fun playNative(t: BrowserTab, url: String) {
+        val id = YtNative.idFromUrl(url) ?: return
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(function(){var v=document.querySelector('video.html5-main-video')||document.querySelector('video');return v?Math.floor(v.currentTime||0):0})()") { r ->
+            val sec = r?.trim()?.toIntOrNull() ?: 0
+            if (!YtNative.launch(this, wv, id, sec)) toast("ネイティブ再生を準備中、または再生中です")
+        }
     }
 
     private fun showYtLog(t: BrowserTab) {
