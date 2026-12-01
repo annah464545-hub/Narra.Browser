@@ -512,13 +512,12 @@ function escalate(why){
     }
   }catch(e){}
   log('ESCALATE ('+why+') rules ON, reload via player='+ok);
-  // 読み込み直しで8秒たっても再生が始まらなければ、ルールをやめて、もう一度ふつうに読み込み直す
-  var at=armedAt, st=Math.max(parseInt((/[?&]t=(\d+)/.exec(location.search)||[])[1],10)||0,Math.floor(mainT));
+  // 読み込み直しても10秒たって再生が始まらなければ、ルールをやめる(読み込み直しはしない。やり直すと、また広告と待ちが最初から始まるため)
+  var at=armedAt;
   setTimeout(function(){
     if(!(SLON&&AUTO&&armedAt===at)||lastPlayAt>at) return;
-    SLON=false; log('ESCALATE failed -> rules OFF, plain reload');
-    try{ var p2=document.getElementById('movie_player'); if(p2&&typeof p2.loadVideoById==='function') p2.loadVideoById({videoId:vid,startSeconds:st}); else location.reload(); }catch(e){}
-  },8000);
+    SLON=false; log('ESCALATE not effective -> rules OFF (keep waiting, no reload)');
+  },10000);
 }
 function disarmSoon(){
   var at=armedAt;
@@ -589,8 +588,8 @@ setInterval(function(){
     var now=Date.now();
     if(now-waitSince>3000&&now-lastWaitLog>2000){
       lastWaitLog=now;
-      if(now-waitSince>4000) escalate('wait');
       var v=document.querySelector('video.html5-main-video')||document.querySelector('video');
+      if(now-waitSince>6000&&v&&v.networkState===0) escalate('wait');   // 読み込み元が無いまま止まっているときだけ(広告の待ちは、読み込み直してもやり直しになるだけ)
       var q=document.querySelector('.html5-video-player');
       log('WAITING '+((now-waitSince)/1000).toFixed(0)+'s ready='+(v?v.readyState:'-')+' net='+(v?v.networkState:'-')+' cls='+(q?String(q.className).replace(/\\s+/g,' ').slice(0,90):'-'));
     }
