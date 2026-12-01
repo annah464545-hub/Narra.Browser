@@ -24,15 +24,12 @@ object YoutubeRules {
     )
 
     /**
-     * AdGuard の YouTube 向けルールのうち、uBlock 側に無いもの(SABR/SSAI の無効化)。
-     * 更新で取れなくても、いつも使えるよう内蔵する。
-     * SABR(YouTube 独自の配信方式)を使わせないことで、広告の長さの約8割ぶん動画の開始を遅らせる「見せかけの読み込み待ち」も避けられる。
+     * 内蔵の AdGuard ルール(今は無し)。
+     * 配信方式(SABR/SSAI)の情報を消すルールは、動画が読み込めなくなるため、取り込み時に除外する。
      */
-    private val AG_BUILTIN = """
-youtube.com#%#//scriptlet('set-constant', 'ytInitialPlayerResponse.playerConfig.ssapConfig', 'undefined')
-youtube.com#%#//scriptlet('set-constant', 'ytInitialPlayerResponse.streamingData.serverAbrStreamingUrl', 'undefined')
-youtube.com#%#//scriptlet('json-prune', 'playerResponse.playerConfig.ssapConfig playerResponse.streamingData.serverAbrStreamingUrl playerConfig.ssapConfig streamingData.serverAbrStreamingUrl')
-"""
+    private val AG_BUILTIN = ""
+
+    private fun safe(r: ScriptletRules.Rule) = r.args.none { it.contains("serverAbrStreamingUrl") || it.contains("ssapConfig") }
 
     @Volatile private var ubo: String = "[]"
     @Volatile private var ag: String = "[]"
@@ -64,7 +61,7 @@ youtube.com#%#//scriptlet('json-prune', 'playerResponse.playerConfig.ssapConfig 
             try { u = app.assets.open("yt_rules.json").bufferedReader(Charsets.UTF_8).use { it.readText() } } catch (_: Exception) { }
         }
         ubo = if (u.isNullOrBlank()) "[]" else u
-        val builtin = ScriptletRules.toJson(ScriptletRules.parse(AG_BUILTIN))
+        val builtin = ScriptletRules.toJson(ScriptletRules.parse(AG_BUILTIN).filter { safe(it) })
         val saved = readFile(app, FILE_AG)
         ag = if (saved.isNullOrBlank()) builtin else merge(builtin, saved)
     }
@@ -78,7 +75,7 @@ youtube.com#%#//scriptlet('json-prune', 'playerResponse.playerConfig.ssapConfig 
         val all = ArrayList<ScriptletRules.Rule>()
         for (u in sources) {
             try {
-                all.addAll(ScriptletRules.parse(Http.getText(u, 24_000_000, 40000)))
+                all.addAll(ScriptletRules.parse(Http.getText(u, 24_000_000, 40000)).filter { safe(it) })
             } catch (e: Exception) {
                 ng.add(u.substringAfterLast('/') + "(" + (e.message ?: e.javaClass.simpleName) + ")")
             }
@@ -111,7 +108,7 @@ youtube.com#%#//scriptlet('json-prune', 'playerResponse.playerConfig.ssapConfig 
             if (ngA.isNotEmpty()) {
                 lines.add("AdGuard: 更新できませんでした(" + ngA.joinToString("、") + ")。内蔵のルールを使います")
             } else {
-                val j = ScriptletRules.toJson(aRules + ScriptletRules.parse(AG_BUILTIN))
+                val j = ScriptletRules.toJson(aRules + ScriptletRules.parse(AG_BUILTIN).filter { safe(it) })
                 try { File(app.filesDir, FILE_AG).writeText(j, Charsets.UTF_8) } catch (_: Exception) { }
                 ag = j
                 anyOk = true

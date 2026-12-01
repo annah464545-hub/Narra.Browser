@@ -183,6 +183,7 @@ function reFrom(pattern,flagsDefault){
 }
 function register(r){
   var a=r.a, n=r.n;
+  for(var q=0;q<a.length;q++){ if(/serverAbrStreamingUrl|ssapConfig/.test(a[q])){ sabrSkipped++; return true; } }   // 配信方式(SABR)の情報を消すと、動画が読み込めなくなるので使わない
   if(AUTO&&(n==='set'||n==='set-constant'||n==='nano-stb'||n==='nano-setTimeout-booster'||n==='nostif'||n==='no-setTimeout-if'||n==='setTimeout-defuser'||n==='rmnt'||n==='remove-node-text'||n==='trusted-prevent-dom-bypass')){ dormant++; return true; }
   if(n==='trusted-replace-outbound-text'){ return true; }   // 「広告なし」の印の追加。下の noad で同じことをするので、ここでは何もしない
   if(n==='set'||n==='set-constant'){ setList.push({parts:String(a[0]).split('.'),val:parseVal(a[1])}); return true; }
@@ -205,7 +206,7 @@ function register(r){
   if(n==='trusted-prevent-dom-bypass'){ bypassList.push({m:a[0],t:a[1]}); return true; }
   return false;
 }
-var seen={}, applied=0, dormant=0;
+var seen={}, applied=0, dormant=0, sabrSkipped=0;
 for(var ri=0;ri<RULES.length;ri++){
   var rule=RULES[ri];
   if(!hostOk(rule.h)) continue;
@@ -217,7 +218,7 @@ for(var ri=0;ri<RULES.length;ri++){
   else if(!unsupported[rule.n]){ unsupported[rule.n]=1; }
 }
 var un=[]; for(var un1 in unsupported) un.push(un1);
-log('SL rules for '+H+': applied='+applied+(AUTO?' (page-load rules skipped:'+dormant+')':'')+(un.length?' unsupported='+un.join(','):''));
+log('SL rules for '+H+': applied='+applied+(AUTO?' (page-load rules skipped:'+dormant+')':'')+(sabrSkipped?' (skipped SABR rules:'+sabrSkipped+')':'')+(un.length?' unsupported='+un.join(','):''));
 
 // 「広告なし」の印: 動画情報の要求に isInlinePlaybackNoAd=true を足す(uBlock Origin 公開ルールと同じ)。
 // 広告が配信されなければ、YouTube が広告の長さの約8割ぶん動画の開始を遅らせる「見せかけの読み込み待ち」も起きない
@@ -401,7 +402,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
-var SLON=@@SLON@@, AUTO=@@AUTO@@, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
+var SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
 log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -471,7 +472,7 @@ try{
     document.addEventListener(evs[k],function(e){
       try{ var v=e.target; if(v&&v.tagName==='VIDEO'){ if(e.type==='loadstart'){ recovered=false; lastT=-1; lastMove=Date.now(); if(!(pl0()))waitSince=Date.now(); } var pl=document.querySelector('.html5-video-player'); var ad=pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')); if(e.type==='emptied'&&!ad&&!switchStart){ switchStart=Date.now(); }
           if(e.type==='playing'&&!ad){ if(switchStart){ var dt=(Date.now()-switchStart)/1000; log('WAIT '+dt.toFixed(1)+'s (切替から再生まで)'); switchStart=0; } waitSince=0; }
-          if(e.type==='playing'&&!ad&&winUntil){ log('switch done'); winUntil=0; } if(e.type==='playing'&&!ad&&AUTO&&SLON) disarmSoon(); log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
+          if(e.type==='playing'&&!ad&&winUntil){ log('switch done'); winUntil=0; } if(e.type==='playing'&&!ad){ lastPlayAt=Date.now(); if(AUTO&&SLON) disarmSoon(); } log('video '+e.type+(ad?' [ad]':'')+' t='+(v.currentTime||0).toFixed(1)+'/'+(isFinite(v.duration)?v.duration.toFixed(1):'?')); } }catch(x){}
     },true);
   }
 }catch(e){}
@@ -511,6 +512,13 @@ function escalate(why){
     }
   }catch(e){}
   log('ESCALATE ('+why+') rules ON, reload via player='+ok);
+  // 読み込み直しで8秒たっても再生が始まらなければ、ルールをやめて、もう一度ふつうに読み込み直す
+  var at=armedAt, st=Math.max(parseInt((/[?&]t=(\d+)/.exec(location.search)||[])[1],10)||0,Math.floor(mainT));
+  setTimeout(function(){
+    if(!(SLON&&AUTO&&armedAt===at)||lastPlayAt>at) return;
+    SLON=false; log('ESCALATE failed -> rules OFF, plain reload');
+    try{ var p2=document.getElementById('movie_player'); if(p2&&typeof p2.loadVideoById==='function') p2.loadVideoById({videoId:vid,startSeconds:st}); else location.reload(); }catch(e){}
+  },8000);
 }
 function disarmSoon(){
   var at=armedAt;
