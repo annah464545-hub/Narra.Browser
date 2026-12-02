@@ -77,6 +77,7 @@ class NativePlayerActivity : android.app.Activity() {
     private var idx = -1
     private var ready = false        // いまの動画が再生可能になったか
     private var anyPlayed = false    // 1度でも再生が始まったか
+    private var skipCount = 0        // 再生できない動画を飛ばした回数(再生が始まるたびに0へ戻す)
     private var curHeight = 0
     private var finished = false
     private val timeout = Runnable { next("10秒たっても始まらない") }
@@ -175,7 +176,7 @@ class NativePlayerActivity : android.app.Activity() {
                 ui.removeCallbacks(stallRun)
                 if (state == Player.STATE_BUFFERING && ready) ui.postDelayed(stallRun, 12000)   // 再生中に12秒読み込みが止まったら、別の方式に切り替える
                 if (state == Player.STATE_READY && !ready) {
-                    ready = true; anyPlayed = true
+                    ready = true; anyPlayed = true; skipCount = 0
                     ui.removeCallbacks(timeout)
                     ui.postDelayed({ if (!finished && ready) status.visibility = View.GONE }, 1500)
                 }
@@ -228,7 +229,10 @@ class NativePlayerActivity : android.app.Activity() {
                 val r = YtNative.resolve(id)
                 ui.post { if (g == gen && !finished) onResolved(r) }
             } catch (e: Exception) {
-                ui.post { if (g == gen && !finished) failAll("取得失敗: " + (e.message ?: e.javaClass.simpleName)) }
+                val msg = "取得失敗: " + (e.message ?: e.javaClass.simpleName)
+                // 次の候補も一緒に調べて、再生できない動画を飛ばせるようにする
+                val info = try { YtNative.nextInfo(id, listId) } catch (_: Exception) { null }
+                ui.post { if (g == gen && !finished) onLoadFail(id, msg, info) }
             }
         }.start()
         Thread {
@@ -266,6 +270,21 @@ class NativePlayerActivity : android.app.Activity() {
         attempts = kinds.flatMap { k -> if (r.subs.isNotEmpty()) listOf(k + "+s", k) else listOf(k) }
         idx = -1
         next(null)
+    }
+
+    /** 2本目以降で再生できない動画に当たったときは、閉じずに次の候補へ進む(限定公開・年齢制限・ライブなどで起こる) */
+    private fun onLoadFail(id: String, msg: String, info: YtNative.Info?) {
+        note("fail " + id + " " + msg)
+        visited.add(id)
+        if (!anyPlayed || skipCount >= 3) { failAll(msg); return }
+        var alt: String? = null
+        if (listId != null && qIdx >= 0 && qIdx + 1 < queue.size) { qIdx++; alt = queue[qIdx] }
+        if (alt == null) alt = info?.candidates?.firstOrNull { it !in visited }
+        if (alt == null) alt = nextId?.takeIf { it !in visited }
+        if (alt == null) { failAll(msg); return }
+        skipCount++
+        Toast.makeText(this, "この動画は再生できません($msg)。次へ進みます", Toast.LENGTH_LONG).show()
+        loadVideo(alt, 0)
     }
 
     private fun failAll(msg: String) {
@@ -313,7 +332,7 @@ class NativePlayerActivity : android.app.Activity() {
         val r = res ?: return
         if (why != null) note("fail[" + attempts.getOrNull(idx) + "] " + why)
         idx++
-        if (idx >= attempts.size) { failAll(why ?: ""); return }
+        if (idx >= attempts.size) { onLoadFail(curId, why ?: "", null); return }
         val kind = attempts[idx]
         note("try " + kind)
         show("ネイティブ再生: " + (when (kind.removeSuffix("+s")) { "merge" -> "映像+音声"; "muxed" -> "一体"; else -> "HLS" }) + (if (kind.endsWith("+s")) "+字幕" else "") + " (" + (idx + 1) + "/" + attempts.size + ") 読み込み中…" +
