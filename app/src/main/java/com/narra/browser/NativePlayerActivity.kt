@@ -31,11 +31,10 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.PlayerView
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -67,7 +66,9 @@ class NativePlayerActivity : android.app.Activity() {
     private var startMs = 0L
     private var nextId: String? = null
     private var prevId: String? = null
-    private val history = ArrayList<String>()
+    private val history = ArrayList<String>()   // 再生リスト以外での「前へ」用
+    private val queue = ArrayList<String>()     // 再生リスト/ミックスの並び(自分で位置を管理する)
+    private var qIdx = -1
     private var gen = 0
     private var attempts: List<String> = emptyList()
     private var idx = -1
@@ -91,8 +92,8 @@ class NativePlayerActivity : android.app.Activity() {
 
     private fun label(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0x99000000.toInt()); textSize = 14f
-        setPadding(32, 20, 32, 20)
+        setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0x99000000.toInt()); textSize = 13f
+        setPadding(24, 16, 24, 16)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +112,8 @@ class NativePlayerActivity : android.app.Activity() {
         view.setBackgroundColor(0xFF000000.toInt())
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         view.setShowSubtitleButton(true)
+        view.setShowPreviousButton(false)
+        view.setShowNextButton(false)
         view.controllerShowTimeoutMs = 3500
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
 
@@ -125,7 +128,7 @@ class NativePlayerActivity : android.app.Activity() {
         btnQ = label("画質").apply { setOnClickListener { chooseQuality() } }
         btnNext = label("次へ ▶").apply { setOnClickListener { playNext() } }
         for (b in listOf(btnPrev, btnQ, btnNext)) bar.addView(b, LinearLayout.LayoutParams(-2, -2).apply { setMargins(8, 0, 8, 0) })
-        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(24, 64, 24, 0) })
+        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(24, 64, 120, 0) })
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             bar.visibility = if (v == View.VISIBLE) View.VISIBLE else View.GONE
         })
@@ -221,19 +224,36 @@ class NativePlayerActivity : android.app.Activity() {
         Thread {
             try {
                 val n = YtNative.nextInfo(id, listId)
-                ui.post { if (g == gen && !finished) { nextId = n.nextId; prevId = n.prevId; updateBar(); note("next=" + n.nextId) } }
+                ui.post { if (g == gen && !finished) onInfo(id, n) }
             } catch (e: Exception) {
                 ui.post { if (g == gen) note("nextInfo失敗 " + (e.message ?: "").take(60)) }
             }
         }.start()
     }
 
+    /** 次の動画の決定。再生リスト/ミックスは、並びを自分で持って位置を進める(同じ2本を行き来しないように) */
+    private fun onInfo(id: String, n: YtNative.Info) {
+        if (listId != null && n.items.isNotEmpty()) {
+            if (queue.isEmpty()) {
+                queue.addAll(n.items); qIdx = if (n.sel >= 0) n.sel else 0
+            } else if (n.sel >= 0) {
+                for (x in n.items.drop(n.sel + 1)) if (x !in queue) queue.add(x)   // ミックスの続きを足す(すでにあるものは足さない)
+            }
+        }
+        nextId = if (listId != null && qIdx >= 0 && qIdx + 1 < queue.size) queue[qIdx + 1] else n.autoplay
+        prevId = if (listId != null && qIdx > 0) queue[qIdx - 1] else null
+        updateBar()
+        note("queue=" + queue.size + " idx=" + qIdx + " next=" + nextId)
+    }
+
     private fun onResolved(r: YtNative.Resolved) {
         res = r
         note("resolved " + r.label)
-        attempts = if (r.live) listOf("hls") else listOf("merge", "muxed", "hls").filter {
+        val kinds = if (r.live) listOf("hls") else listOf("merge", "muxed", "hls").filter {
             when (it) { "merge" -> r.videoOpts.isNotEmpty() && r.audioUrl != null; "muxed" -> r.muxedUrl != null; else -> r.hlsUrl != null }
         }
+        // 字幕つき → 字幕なし の順に試す(字幕で失敗しても、動画は再生できるように)
+        attempts = kinds.flatMap { k -> if (r.subs.isNotEmpty()) listOf(k + "+s", k) else listOf(k) }
         idx = -1
         next(null)
     }
@@ -248,30 +268,33 @@ class NativePlayerActivity : android.app.Activity() {
         return (if (m > 0) r.videoOpts.firstOrNull { it.height <= m } else null) ?: r.videoOpts.first()
     }
 
-    private fun build(kind: String, r: YtNative.Resolved): MediaSource {
-        val prog = ProgressiveMediaSource.Factory(resolving)
-        val sources = ArrayList<MediaSource>()
-        when (kind) {
-            "merge" -> {
-                val v = pickVideo(r); curHeight = v.height
-                sources.add(prog.createMediaSource(MediaItem.fromUri(v.url)))
-                sources.add(prog.createMediaSource(MediaItem.fromUri(r.audioUrl!!)))
-            }
-            "muxed" -> { curHeight = 0; sources.add(prog.createMediaSource(MediaItem.fromUri(r.muxedUrl!!))) }
-            else -> { curHeight = 0; sources.add(HlsMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(r.hlsUrl!!))) }   // HLS は普通の GET で取る
-        }
-        // 字幕(取得に失敗しても、再生は止めない)
-        val sf = SingleSampleMediaSource.Factory(http).setTreatLoadErrorsAsEndOfStream(true)
-        for (s in r.subs.take(12)) {
-            val conf = MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
+    private fun build(attempt: String, r: YtNative.Resolved): MediaSource {
+        val kind = attempt.removeSuffix("+s")
+        val withSubs = attempt.endsWith("+s")
+        val confs = if (withSubs) r.subs.take(12).map { sub ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
                 .setMimeType(MimeTypes.APPLICATION_TTML)
-                .setLanguage(s.lang)
-                .setLabel(s.name + (if (s.auto) "(自動生成)" else ""))
+                .setLanguage(sub.lang)
+                .setLabel(sub.name + (if (sub.auto) "(自動生成)" else ""))
                 .setSelectionFlags(0)
                 .build()
-            sources.add(sf.createMediaSource(conf, C.TIME_UNSET))
+        } else emptyList()
+        // 字幕は、プレイヤー標準の組み立て(DefaultMediaSourceFactory)に任せる
+        val dmf = DefaultMediaSourceFactory(resolving)
+        return when (kind) {
+            "merge" -> {
+                val v = pickVideo(r); curHeight = v.height
+                val video = dmf.createMediaSource(MediaItem.Builder().setUri(v.url).setSubtitleConfigurations(confs).build())
+                val audio = ProgressiveMediaSource.Factory(resolving).createMediaSource(MediaItem.fromUri(r.audioUrl!!))
+                MergingMediaSource(video, audio)
+            }
+            "muxed" -> { curHeight = 0; dmf.createMediaSource(MediaItem.Builder().setUri(r.muxedUrl!!).setSubtitleConfigurations(confs).build()) }
+            else -> {   // HLS は普通の GET で取る
+                curHeight = 0
+                DefaultMediaSourceFactory(http).createMediaSource(MediaItem.Builder().setUri(r.hlsUrl!!)
+                    .setMimeType(MimeTypes.APPLICATION_M3U8).setSubtitleConfigurations(confs).build())
+            }
         }
-        return if (sources.size == 1) sources[0] else MergingMediaSource(*sources.toTypedArray())
     }
 
     /** 次の候補を試す(最初の呼び出しでは最初の候補)。もう無ければ、ブラウザに戻る */
@@ -283,7 +306,7 @@ class NativePlayerActivity : android.app.Activity() {
         if (idx >= attempts.size) { failAll(why ?: ""); return }
         val kind = attempts[idx]
         note("try " + kind)
-        show("ネイティブ再生: " + (when (kind) { "merge" -> "映像+音声"; "muxed" -> "一体"; else -> "HLS" }) + " (" + (idx + 1) + "/" + attempts.size + ") 読み込み中…" +
+        show("ネイティブ再生: " + (when (kind.removeSuffix("+s")) { "merge" -> "映像+音声"; "muxed" -> "一体"; else -> "HLS" }) + (if (kind.endsWith("+s")) "+字幕" else "") + " (" + (idx + 1) + "/" + attempts.size + ") 読み込み中…" +
             (if (why != null) "\n前: " + why.take(60) else ""))
         try {
             val p = player ?: return
@@ -303,18 +326,22 @@ class NativePlayerActivity : android.app.Activity() {
         btnQ.text = if (curHeight > 0) "画質 " + curHeight + "p" else "画質"
         btnQ.visibility = if ((res?.videoOpts?.size ?: 0) > 1) View.VISIBLE else View.GONE
         btnNext.visibility = if (nextId != null) View.VISIBLE else View.GONE
-        btnPrev.visibility = if (history.isNotEmpty() || prevId != null) View.VISIBLE else View.GONE
+        btnPrev.visibility = if (history.isNotEmpty() || prevId != null) View.VISIBLE else View.GONE   // 再生リスト中は prevId、それ以外は履歴
     }
 
     private fun playNext() {
         val n = nextId ?: return
-        history.add(curId)
+        if (listId != null && queue.isNotEmpty()) {
+            if (qIdx + 1 >= queue.size) queue.add(n)
+            qIdx++
+        } else history.add(curId)
         loadVideo(n, 0)
     }
 
     private fun playPrev() {
-        if (history.isNotEmpty()) loadVideo(history.removeAt(history.size - 1), 0)
-        else prevId?.let { loadVideo(it, 0) }
+        if (listId != null && queue.isNotEmpty()) {
+            if (qIdx > 0) { qIdx--; loadVideo(queue[qIdx], 0) }
+        } else if (history.isNotEmpty()) loadVideo(history.removeAt(history.size - 1), 0)
     }
 
     private fun chooseQuality() {
@@ -334,12 +361,21 @@ class NativePlayerActivity : android.app.Activity() {
         }.show()
     }
 
+    private fun publishTrace() {
+        YtNative.lastTrace = (if (anyPlayed) "" else "NOPLAY ") + trace.toString().trimEnd(' ', '|')
+    }
+
     private fun finishNow() {
         if (finished) return
         finished = true
         ui.removeCallbacks(timeout)
-        YtNative.lastTrace = (if (anyPlayed) "" else "NOPLAY ") + trace.toString().trimEnd(' ', '|')
         finish()
+    }
+
+    /** 戻る操作などで閉じるときも、ブラウザに戻る前に経過メモを渡す(onDestroy は戻った後に呼ばれるため) */
+    override fun finish() {
+        publishTrace()
+        super.finish()
     }
 
     override fun onPause() {
@@ -349,7 +385,7 @@ class NativePlayerActivity : android.app.Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (!finished) { finished = true; YtNative.lastTrace = (if (anyPlayed) "" else "NOPLAY ") + trace.toString().trimEnd(' ', '|') }
+        finished = true
         ui.removeCallbacks(timeout)
         player?.release()
         player = null

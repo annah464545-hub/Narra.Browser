@@ -55,7 +55,8 @@ object YtNative {
         val subs: List<Sub>
     )
 
-    class Next(val nextId: String?, val prevId: String?)
+    /** 再生リスト/ミックスの並び(items と、その中の現在位置 sel)と、リスト外の自動再生の候補 */
+    class Info(val items: List<String>, val sel: Int, val autoplay: String?)
 
     /** 内蔵プレイヤーの経過メモ。戻ってきたとき、診断ログに出す */
     @Volatile var lastTrace: String = ""
@@ -231,8 +232,8 @@ object YtNative {
         return null
     }
 
-    /** 次(と前)に再生する動画を調べる。再生リスト/ミックスはその並び、無ければ YouTube の自動再生の候補 */
-    fun nextInfo(videoId: String, listId: String?): Next {
+    /** 再生リスト/ミックスの並びと、YouTube の自動再生の候補を調べる */
+    fun nextInfo(videoId: String, listId: String?): Info {
         val client = JSONObject().put("hl", "ja-JP").put("gl", "JP").put("clientName", "WEB").put("clientVersion", WEB_VERSION)
             .put("originalUrl", "https://www.youtube.com").put("platform", "DESKTOP").put("utcOffsetMinutes", 0)
         val b = JSONObject().put("context", JSONObject().put("client", client)
@@ -244,20 +245,13 @@ object YtNative {
             "User-Agent" to WEB_UA, "Origin" to "https://www.youtube.com", "Referer" to "https://www.youtube.com",
             "X-YouTube-Client-Name" to "1", "X-YouTube-Client-Version" to WEB_VERSION))
         val tw = JSONObject(text).optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")
-        var nextId: String? = null
-        var prevId: String? = null
-        val list = items(tw?.optJSONObject("playlist")?.optJSONObject("playlist")?.optJSONArray("contents"))
-            .map { it.optJSONObject("playlistPanelVideoRenderer") }
-        val sel = list.indexOfFirst { it?.optBoolean("selected", false) == true }
-        if (sel >= 0) {
-            nextId = list.getOrNull(sel + 1)?.optString("videoId")?.takeIf { isId(it) }
-            prevId = list.getOrNull(sel - 1)?.optString("videoId")?.takeIf { isId(it) }
-        }
-        if (nextId == null) {
-            val sets = tw?.optJSONObject("autoplay")?.optJSONObject("autoplay")?.optJSONArray("sets")
-            nextId = findString(sets, "videoId")?.takeIf { isId(it) && it != videoId }
-        }
-        return Next(nextId, prevId)
+        val renderers = items(tw?.optJSONObject("playlist")?.optJSONObject("playlist")?.optJSONArray("contents"))
+            .mapNotNull { it.optJSONObject("playlistPanelVideoRenderer") }
+        val ids = renderers.map { it.optString("videoId") }
+        val sel = renderers.indexOfFirst { it.optBoolean("selected", false) }
+        val sets = tw?.optJSONObject("autoplay")?.optJSONObject("autoplay")?.optJSONArray("sets")
+        val auto = findString(sets, "videoId")?.takeIf { isId(it) && it != videoId }
+        return Info(ids.filter { isId(it) }, if (sel >= 0) ids.take(sel).count { isId(it) } else -1, auto)
     }
 
     private fun event(wv: WebView?, kind: String, msg: String) {
