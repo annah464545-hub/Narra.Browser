@@ -25,6 +25,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -58,6 +59,7 @@ class NativePlayerActivity : android.app.Activity() {
     private lateinit var btnNext: TextView
     private lateinit var http: DefaultHttpDataSource.Factory
     private lateinit var resolving: ResolvingDataSource.Factory
+    private lateinit var chunked: DataSource.Factory
     private val sp by lazy { getSharedPreferences("yt_native", Context.MODE_PRIVATE) }
 
     private var listId: String? = null
@@ -69,6 +71,7 @@ class NativePlayerActivity : android.app.Activity() {
     private val history = ArrayList<String>()   // 再生リスト以外での「前へ」用
     private val queue = ArrayList<String>()     // 再生リスト/ミックスの並び(自分で位置を管理する)
     private var qIdx = -1
+    private val visited = HashSet<String>()      // 再生した動画(自動再生で同じ動画に戻らないため)
     private var gen = 0
     private var attempts: List<String> = emptyList()
     private var idx = -1
@@ -77,6 +80,7 @@ class NativePlayerActivity : android.app.Activity() {
     private var curHeight = 0
     private var finished = false
     private val timeout = Runnable { next("10秒たっても始まらない") }
+    private val stallRun = Runnable { onStall() }
 
     private fun note(msg: String) {
         val sec = (SystemClock.elapsedRealtime() - t0) / 100 / 10.0
@@ -155,6 +159,9 @@ class NativePlayerActivity : android.app.Activity() {
             } else spec
         })
 
+        // 動画データは区切って取る(1本の長い要求だと、YouTube に絞られて途中で止まることがあるため)
+        chunked = DataSource.Factory { ChunkedDataSource(resolving, 4L * 1024 * 1024) }
+
         // 始まりを早くするため、再生に必要な最小の読み込み量を小さくする
         val lc = DefaultLoadControl.Builder().setBufferDurationsMs(15000, 60000, 1000, 2000).build()
         val p = ExoPlayer.Builder(this).setLoadControl(lc).build()
@@ -165,6 +172,8 @@ class NativePlayerActivity : android.app.Activity() {
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 note("state=" + (when (state) { Player.STATE_IDLE -> "IDLE"; Player.STATE_BUFFERING -> "BUFFERING"; Player.STATE_READY -> "READY"; else -> "ENDED" }))
+                ui.removeCallbacks(stallRun)
+                if (state == Player.STATE_BUFFERING && ready) ui.postDelayed(stallRun, 12000)   // 再生中に12秒読み込みが止まったら、別の方式に切り替える
                 if (state == Player.STATE_READY && !ready) {
                     ready = true; anyPlayed = true
                     ui.removeCallbacks(timeout)
@@ -207,6 +216,7 @@ class NativePlayerActivity : android.app.Activity() {
     /** 動画 ID の取得(別スレッド)から再生開始まで */
     private fun loadVideo(id: String, startAtMs: Long) {
         curId = id; startMs = startAtMs; res = null; ready = false
+        visited.add(id)
         nextId = null; prevId = null; updateBar()
         val g = ++gen
         ui.removeCallbacks(timeout)
@@ -240,7 +250,7 @@ class NativePlayerActivity : android.app.Activity() {
                 for (x in n.items.drop(n.sel + 1)) if (x !in queue) queue.add(x)   // ミックスの続きを足す(すでにあるものは足さない)
             }
         }
-        nextId = if (listId != null && qIdx >= 0 && qIdx + 1 < queue.size) queue[qIdx + 1] else n.autoplay
+        nextId = if (listId != null && qIdx >= 0 && qIdx + 1 < queue.size) queue[qIdx + 1] else n.candidates.firstOrNull { it !in visited }
         prevId = if (listId != null && qIdx > 0) queue[qIdx - 1] else null
         updateBar()
         note("queue=" + queue.size + " idx=" + qIdx + " next=" + nextId)
@@ -280,12 +290,12 @@ class NativePlayerActivity : android.app.Activity() {
                 .build()
         } else emptyList()
         // 字幕は、プレイヤー標準の組み立て(DefaultMediaSourceFactory)に任せる
-        val dmf = DefaultMediaSourceFactory(resolving)
+        val dmf = DefaultMediaSourceFactory(chunked)
         return when (kind) {
             "merge" -> {
                 val v = pickVideo(r); curHeight = v.height
                 val video = dmf.createMediaSource(MediaItem.Builder().setUri(v.url).setSubtitleConfigurations(confs).build())
-                val audio = ProgressiveMediaSource.Factory(resolving).createMediaSource(MediaItem.fromUri(r.audioUrl!!))
+                val audio = ProgressiveMediaSource.Factory(chunked).createMediaSource(MediaItem.fromUri(r.audioUrl!!))
                 MergingMediaSource(video, audio)
             }
             "muxed" -> { curHeight = 0; dmf.createMediaSource(MediaItem.Builder().setUri(r.muxedUrl!!).setSubtitleConfigurations(confs).build()) }
@@ -320,6 +330,21 @@ class NativePlayerActivity : android.app.Activity() {
         } catch (e: Exception) {
             next("準備に失敗 " + e.javaClass.simpleName + ":" + (e.message ?: "").take(60))
         }
+    }
+
+    /** 再生が始まったあと、読み込みが止まったまま戻らないとき: 位置を保ったまま、別の方式(HLS など)に切り替える */
+    private fun onStall() {
+        val p = player ?: return
+        if (finished || p.playbackState != Player.STATE_BUFFERING || idx < 0 || idx >= attempts.size) return
+        val cur = attempts[idx].removeSuffix("+s")
+        var j = idx
+        while (j + 1 < attempts.size && attempts[j + 1].removeSuffix("+s") == cur) j++
+        if (j + 1 >= attempts.size) { note("stall(切替先なし)"); return }
+        note("stall @" + p.currentPosition)
+        startMs = p.currentPosition
+        ready = false
+        idx = j
+        next("途中で止まった")
     }
 
     private fun updateBar() {
@@ -387,6 +412,7 @@ class NativePlayerActivity : android.app.Activity() {
         super.onDestroy()
         finished = true
         ui.removeCallbacks(timeout)
+        ui.removeCallbacks(stallRun)
         player?.release()
         player = null
     }

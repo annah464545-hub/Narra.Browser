@@ -56,7 +56,7 @@ object YtNative {
     )
 
     /** 再生リスト/ミックスの並び(items と、その中の現在位置 sel)と、リスト外の自動再生の候補 */
-    class Info(val items: List<String>, val sel: Int, val autoplay: String?)
+    class Info(val items: List<String>, val sel: Int, val candidates: List<String>)
 
     /** 内蔵プレイヤーの経過メモ。戻ってきたとき、診断ログに出す */
     @Volatile var lastTrace: String = ""
@@ -183,7 +183,8 @@ object YtNative {
         val live = vd.optBoolean("isLive", false) || vd.optBoolean("isLiveContent", false) && sd.has("hlsManifestUrl")
         val hls = sd.optString("hlsManifestUrl", "")
 
-        fun withCpn(u: String) = u + (if (u.contains('?')) "&" else "?") + "cpn=" + cpn
+        fun withCpn(u: String, len: String = "") = u + (if (u.contains('?')) "&" else "?") + "cpn=" + cpn +
+            (if (len.isNotEmpty() && !u.contains("clen=")) "#cl=" + len else "")   // 大きさが URL に無いときは、区切って取るための目印を付ける
 
         // 字幕(NewPipe と同じく、要求済みの形式指定と翻訳指定を取り除いて ttml を指定する)
         val subs = ArrayList<Sub>()
@@ -202,7 +203,7 @@ object YtNative {
             val m = it.optString("mimeType")
             m.startsWith("video/mp4") && codecOf(m).startsWith("avc1") && it.optInt("height") in 1..1080
         }.groupBy { it.optInt("height") }
-            .map { (h, l) -> VideoOpt(h, withCpn(l.maxByOrNull { it.optInt("bitrate") }!!.optString("url"))) }
+            .map { (h, l) -> val f = l.maxByOrNull { it.optInt("bitrate") }!!; VideoOpt(h, withCpn(f.optString("url"), f.optString("contentLength"))) }
             .sortedByDescending { it.height }
         val audio = adaptive.filter {
             val m = it.optString("mimeType")
@@ -211,8 +212,8 @@ object YtNative {
         }.maxByOrNull { it.optInt("bitrate") }
         val muxed = items(sd.optJSONArray("formats")).filter { it.optString("url").isNotEmpty() && it.optString("mimeType").startsWith("video/mp4") }
             .maxByOrNull { it.optInt("height") }
-        val a = if (videoOpts.isNotEmpty() && audio != null) withCpn(audio.optString("url")) else null
-        val m = muxed?.let { withCpn(it.optString("url")) }
+        val a = if (videoOpts.isNotEmpty() && audio != null) withCpn(audio.optString("url"), audio.optString("contentLength")) else null
+        val m = muxed?.let { withCpn(it.optString("url"), it.optString("contentLength")) }
         val h = if (hls.isNotEmpty()) hls else null
         if ((videoOpts.isEmpty() || a == null) && m == null && h == null) throw Exception("使える配信形式がありません(adaptive=" + adaptive.size + ")")
         val label = (if (a != null) "分離 " + videoOpts.joinToString("/") { it.height.toString() } + "p" else "分離なし") +
@@ -232,6 +233,20 @@ object YtNative {
         return null
     }
 
+    private fun collectIds(o: Any?, out: MutableSet<String>) {
+        when (o) {
+            is JSONObject -> {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = o.opt(k)
+                    if ((k == "videoId" || k == "contentId") && v is String && isId(v)) out.add(v) else collectIds(v, out)
+                }
+            }
+            is JSONArray -> for (i in 0 until o.length()) collectIds(o.opt(i), out)
+        }
+    }
+
     /** 再生リスト/ミックスの並びと、YouTube の自動再生の候補を調べる */
     fun nextInfo(videoId: String, listId: String?): Info {
         val client = JSONObject().put("hl", "ja-JP").put("gl", "JP").put("clientName", "WEB").put("clientVersion", WEB_VERSION)
@@ -249,9 +264,12 @@ object YtNative {
             .mapNotNull { it.optJSONObject("playlistPanelVideoRenderer") }
         val ids = renderers.map { it.optString("videoId") }
         val sel = renderers.indexOfFirst { it.optBoolean("selected", false) }
-        val sets = tw?.optJSONObject("autoplay")?.optJSONObject("autoplay")?.optJSONArray("sets")
-        val auto = findString(sets, "videoId")?.takeIf { isId(it) && it != videoId }
-        return Info(ids.filter { isId(it) }, if (sel >= 0) ids.take(sel).count { isId(it) } else -1, auto)
+        // 自動再生の候補(先頭)と、関連動画。再生済みを避けて選ぶため、複数を返す
+        val cand = LinkedHashSet<String>()
+        collectIds(tw?.optJSONObject("autoplay"), cand)
+        collectIds(tw?.optJSONObject("secondaryResults"), cand)
+        cand.remove(videoId)
+        return Info(ids.filter { isId(it) }, if (sel >= 0) ids.take(sel).count { isId(it) } else -1, cand.toList())
     }
 
     private fun event(wv: WebView?, kind: String, msg: String) {
