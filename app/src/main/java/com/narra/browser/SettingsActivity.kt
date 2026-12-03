@@ -118,6 +118,20 @@ class SettingsActivity : Activity() {
                 .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 7)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
+        val waitVals = intArrayOf(5, 8, 12, 0)
+        val waitNames = arrayOf("5秒", "8秒", "12秒", "切り替えない(ブラウザ内だけで再生)")
+        actionRow("ブラウザ優先: 内蔵プレイヤーに切り替えるまでの待ち", waitNames[waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }]) {
+            AlertDialog.Builder(this).setTitle("読み込み待ちが続いたら、内蔵プレイヤーに切り替える(変更後はページを再読み込み)")
+                .setSingleChoiceItems(waitNames, waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }) { d, i -> Prefs.ytNativeWaitSec = waitVals[i]; d.dismiss(); build() }
+                .setNegativeButton("キャンセル", null).show()
+        }
+        val noadVals = intArrayOf(3, 2, 1, 0)
+        val noadNames = arrayOf("両方(おすすめ)", "AdGuard 方式(スマホ版向け)", "uBlock 方式(広告なしの印)", "使わない")
+        actionRow("リスト方式: 広告を出させない要求の書き換え", noadNames[noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }]) {
+            AlertDialog.Builder(this).setTitle("広告を出させない書き換え(変更後はページを再読み込み)")
+                .setSingleChoiceItems(noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { d, i -> Prefs.ytNoAdMethod = noadVals[i]; d.dismiss(); build() }
+                .setNegativeButton("キャンセル", null).show()
+        }
         ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
         switchRow("AdGuard のルールも使う", "リスト方式・自動切替のとき、uBlock Origin に加えて AdGuard の YouTube 向けルールも使います。動画が読み込まれない場合はオフにしてください", Prefs.ytAdguard) { Prefs.ytAdguard = it; ytRulesInfo.text = ytRulesText() }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
@@ -156,7 +170,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.4.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.5.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

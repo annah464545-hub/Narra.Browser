@@ -336,6 +336,7 @@ class NativeBridge(private val act: Activity, private val wv: WebView) {
     @JavascriptInterface
     fun play(tok: String, videoId: String, listId: String, startSec: Int): Boolean {
         if (tok != YtNative.token || !YtNative.isId(videoId)) return false
+        if (!wv.isShown) return false   // いま見えていない(裏の)タブからの依頼は受けない
         return YtNative.launch(act, wv, videoId, listId.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{2,64}$")) }, startSec)
     }
 }

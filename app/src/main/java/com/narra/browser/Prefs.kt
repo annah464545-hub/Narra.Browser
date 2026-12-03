@@ -30,6 +30,14 @@ object Prefs {
     var youtubeMode: Int
         get() = sp.getInt("yt_mode", 1)
         set(v) { sp.edit().putInt("yt_mode", v).apply() }
+    /** ブラウザ優先モードで、内蔵プレーヤーに切り替えるまでの読み込み待ち(秒)。0=切り替えない */
+    var ytNativeWaitSec: Int
+        get() = sp.getInt("yt_native_wait", 8)
+        set(v) { sp.edit().putInt("yt_native_wait", v).apply() }
+    /** 「広告なし」にする要求の書き換え: 1=uBlock 方式(広告なしの印) / 2=AdGuard 方式(スマホ版: lactMilliseconds) / 3=両方 / 0=使わない */
+    var ytNoAdMethod: Int
+        get() = sp.getInt("yt_noad_method", 3)
+        set(v) { sp.edit().putInt("yt_noad_method", v).apply() }
     /** YouTube のリスト方式で、AdGuard のルールも使うか */
     var ytAdguard: Boolean
         get() = sp.getBoolean("yt_adguard", true)
