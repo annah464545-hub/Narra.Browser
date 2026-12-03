@@ -36,8 +36,11 @@ object YtNative {
 
     @Volatile var active = false
 
-    @Volatile private var visitor: String? = null
-    @Volatile private var visitorAt = 0L
+    // visitorData は、NewPipe と同じく1回の要求ごとに新しく取る(使い回すと「bot ではないことを確認」と断られやすい)。
+    // 待ち時間を増やさないよう、次の1回分を先に取っておく
+    @Volatile private var pre: String? = null
+    @Volatile private var preAt = 0L
+    @Volatile private var prefetching = false
 
     class VideoOpt(val height: Int, val url: String)
     class Sub(val url: String, val lang: String, val name: String, val auto: Boolean)
@@ -132,21 +135,33 @@ object YtNative {
 
     private val visionHeaders = mapOf("User-Agent" to USER_AGENT, "X-Goog-Api-Format-Version" to "2")
 
-    private fun visitorData(): String {
-        val v = visitor
-        if (v != null && System.currentTimeMillis() - visitorAt < 30 * 60 * 1000L) return v
+    private fun fetchVisitor(): String {
         val text = post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", body(null), visionHeaders)
         val vd = JSONObject(text).optJSONObject("responseContext")?.optString("visitorData") ?: ""
         if (vd.isEmpty()) throw Exception("visitorData を取得できません")
-        visitor = vd
-        visitorAt = System.currentTimeMillis()
         return vd
     }
 
-    /** 再生を始める前に、通信の準備(visitorData の取得)だけ済ませておく。再生開始を早くする */
+    private fun prefetch() {
+        if (prefetching) return
+        prefetching = true
+        Thread {
+            try { val v = fetchVisitor(); pre = v; preAt = System.currentTimeMillis() } catch (_: Exception) { } finally { prefetching = false }
+        }.start()
+    }
+
+    /** 先に取っておいたものがあれば使い(使ったら次の分を取り始める)、なければその場で取る */
+    private fun takeVisitor(): String {
+        val v = pre
+        pre = null
+        prefetch()
+        if (v != null && System.currentTimeMillis() - preAt < 5 * 60 * 1000L) return v
+        return fetchVisitor()
+    }
+
+    /** 再生を始める前に、通信の準備(visitorData の先取り)だけ済ませておく。再生開始を早くする */
     fun warmup() {
-        if (System.currentTimeMillis() - visitorAt < 20 * 60 * 1000L) return
-        Thread { try { visitorData() } catch (_: Exception) { } }.start()
+        if (pre == null || System.currentTimeMillis() - preAt > 4 * 60 * 1000L) prefetch()
     }
 
     private fun items(a: JSONArray?): List<JSONObject> {
@@ -169,13 +184,21 @@ object YtNative {
 
     /** 動画 ID から、再生に使う URL を取得する(通信するので、メインスレッドでは呼ばない) */
     fun resolve(videoId: String): Resolved {
-        val cpn = randomString(16)
-        val b = body(visitorData()).put("videoId", videoId).put("cpn", cpn).put("contentCheckOk", true).put("racyCheckOk", true)
-        val text = post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=" + randomString(12) + "&id=" + videoId, b, visionHeaders)
-        val resp = JSONObject(text)
-        val ps = resp.optJSONObject("playabilityStatus")
-        val status = ps?.optString("status") ?: ""
-        if (status != "OK") throw Exception("再生できない動画です(" + status + " " + (ps?.optString("reason") ?: "") + ")")
+        var cpn = ""
+        var resp = JSONObject()
+        for (attempt in 0..2) {
+            cpn = randomString(16)
+            val vd0 = if (attempt == 0) takeVisitor() else fetchVisitor()
+            val b = body(vd0).put("videoId", videoId).put("cpn", cpn).put("contentCheckOk", true).put("racyCheckOk", true)
+            resp = JSONObject(post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=" + randomString(12) + "&id=" + videoId, b, visionHeaders))
+            val ps = resp.optJSONObject("playabilityStatus")
+            val status = ps?.optString("status") ?: ""
+            val reason = ps?.optString("reason") ?: ""
+            if (status == "OK") break
+            // 「bot ではないことを確認」と断られたときは、新しい visitorData で取り直す(最大2回)
+            if (status == "LOGIN_REQUIRED" && reason.contains("bot", true) && attempt < 2) { Thread.sleep(300); continue }
+            throw Exception("再生できない動画です(" + status + " " + reason + ")")
+        }
         val vd = resp.optJSONObject("videoDetails") ?: throw Exception("動画情報がありません")
         if (vd.optString("videoId") != videoId) throw Exception("動画情報が一致しません")
         val title = vd.optString("title", "")
