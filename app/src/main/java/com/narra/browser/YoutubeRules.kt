@@ -68,7 +68,7 @@ object YoutubeRules {
 
     /** 「リスト方式」「自動切替」のときだけ、1日1回、起動時に自動で更新する */
     fun maybeAutoUpdate(ctx: Context) {
-        if ((Prefs.youtubeMode == 3 || Prefs.youtubeMode == 4) && System.currentTimeMillis() - Prefs.ytRulesUpdated > DAY) update(ctx) { }
+        if ((Prefs.youtubeMode == 3 || Prefs.youtubeMode == 4 || Prefs.youtubeMode == 7) && System.currentTimeMillis() - Prefs.ytRulesUpdated > DAY) update(ctx) { }
     }
 
     private fun fetch(sources: List<String>, ng: MutableList<String>): List<ScriptletRules.Rule> {

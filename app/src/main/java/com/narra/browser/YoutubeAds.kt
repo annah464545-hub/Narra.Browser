@@ -28,14 +28,15 @@ object YoutubeAds {
      *       3=uBlock Origin / AdGuard の公開ルールを常に実行(YouTube 向けのスクリプト指定。毎日更新できる)
      *       4=自動切替: ふだんは軽め。再生待ちの原因(広告の配信・長い待ち)を検知したときだけ、3 のルールを適用して動画を読み込み直す
      *       5=ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、広告の出ない取得方法(NewPipe と同じ)でアプリ内蔵のプレイヤーに切り替える
+     *       7=ブラウザ優先: ブラウザ内で再生(リスト方式のルール+広告なしの印を常に適用)。4.5秒以上の読み込み待ちが出たときだけ、その動画を内蔵プレーヤーに切り替える
      *       6=内蔵プレーヤー常用: 動画(watch / youtu.be / live)を選んだら、すべて内蔵プレイヤーで再生する。ショートはページのまま
      */
     fun js(mode: Int, rules: String = "[]"): String {
-        val sl = if (mode == 3 || mode == 4) SL_JS.replace("@@RULES@@", rules) else ""
-        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; else -> "off" }
+        val sl = if (mode == 3 || mode == 4 || mode == 7) SL_JS.replace("@@RULES@@", rules) else ""
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; 7 -> "browser-first"; else -> "off" }
         return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
-            .replace("@@SLON@@", if (mode == 3) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
-            .replace("@@NATIVE@@", if (mode == 5 || mode == 6) "true" else "false").replace("@@NATIVEALL@@", if (mode == 6) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
+            .replace("@@SLON@@", if (mode == 3 || mode == 7) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
+            .replace("@@NATIVE@@", if (mode in 5..7) "true" else "false").replace("@@WAITNATIVE@@", if (mode == 7) "true" else "false").replace("@@NATIVEALL@@", if (mode == 6) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
             .replace("@@SL@@", sl)
     }
 
@@ -405,7 +406,7 @@ var LOG=window.__narraYtLog=[];
 var T0=Date.now();
 function log(m){ try{ if(LOG.length>=700) LOG.splice(0,200); LOG.push(((Date.now()-T0)/1000).toFixed(1)+'s '+m); }catch(e){} }
 var winUntil=0, wLog=0, nLog=0, switchStart=0, waitSince=0, lastWaitLog=0;   // winUntil: 動画切替の応答(広告データ除去)から再生開始までの間だけ、タイマーを詳しく記録する
-var NATIVE=@@NATIVE@@, NATIVEALL=@@NATIVEALL@@, mainVid='', lastReq=null, bypassUntil=0, nativeOn=false, nativeVid='', nativeAt=0, SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
+var NATIVE=@@NATIVE@@, WAITNATIVE=@@WAITNATIVE@@, NATIVEALL=@@NATIVEALL@@, mainVid='', lastReq=null, bypassUntil=0, nativeOn=false, nativeVid='', nativeAt=0, SLON=@@SLON@@, AUTO=@@AUTO@@, lastPlayAt=0, armedAt=0, escVid='', escAt=0, mainT=0;   // SLON: リスト方式のルールを今使うか。AUTO(自動切替)では、待ちの原因を検知したときだけ true にする
 log('script start mode=@@MODE@@ '+location.href.slice(0,80));
 function prune(o){
   try{
@@ -663,6 +664,7 @@ setInterval(function(){
   try{
     if(!waitSince) return;
     var now=Date.now();
+    if(WAITNATIVE&&now-waitSince>4500) tryNative('wait');   // ブラウザ優先: 長い待ちが出たときだけ、内蔵プレーヤーに切り替える
     if(now-waitSince>3000&&now-lastWaitLog>2000){
       lastWaitLog=now;
       var v=document.querySelector('video.html5-main-video')||document.querySelector('video');
