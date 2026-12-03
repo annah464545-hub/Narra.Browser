@@ -28,14 +28,15 @@ object YoutubeAds {
      *       3=uBlock Origin / AdGuard の公開ルールを常に実行(YouTube 向けのスクリプト指定。毎日更新できる)
      *       4=自動切替: ふだんは軽め。再生待ちの原因(広告の配信・長い待ち)を検知したときだけ、3 のルールを適用して動画を読み込み直す
      *       5=ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、広告の出ない取得方法(NewPipe と同じ)でアプリ内蔵のプレイヤーに切り替える
+     *       8=軽め+AdGuard方式: 軽め(自動スキップ)に、広告を出させない要求の書き換え(AdGuard 方式など)だけを足す。ルールの処理はしないので軽い
      *       7=ブラウザ優先: ブラウザ内で再生(リスト方式のルール+広告なしの印を常に適用)。設定した秒数以上の読み込み待ちが出たときだけ、その動画を内蔵プレーヤーに切り替える(同じ動画では1回だけ)
      *       6=内蔵プレーヤー常用: 動画(watch / youtu.be / live)を選んだら、すべて内蔵プレイヤーで再生する。ショートはページのまま
      */
     fun js(mode: Int, rules: String = "[]"): String {
-        val sl = if (mode == 3 || mode == 4 || mode == 7) SL_JS.replace("@@RULES@@", rules).replace("@@NOADM@@", Prefs.ytNoAdMethod.toString()) else ""
-        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; 7 -> "browser-first"; else -> "off" }
+        val sl = if (mode == 3 || mode == 4 || mode == 7 || mode == 8) SL_JS.replace("@@RULES@@", if (mode == 8) "[]" else rules).replace("@@NOADM@@", Prefs.ytNoAdMethod.toString()) else ""
+        val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; 7 -> "browser-first"; 8 -> "light-lact"; else -> "off" }
         return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
-            .replace("@@SLON@@", if (mode == 3 || mode == 7) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
+            .replace("@@SLON@@", if (mode == 3 || mode == 7 || mode == 8) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
             .replace("@@NATIVE@@", if (mode in 5..7) "true" else "false").replace("@@WAITNATIVE@@", if (mode == 7 && Prefs.ytNativeWaitSec > 0) "true" else "false").replace("@@WAITMS@@", (Prefs.ytNativeWaitSec.coerceAtLeast(1) * 1000).toString()).replace("@@NATIVEALL@@", if (mode == 6) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
             .replace("@@SL@@", sl)
     }

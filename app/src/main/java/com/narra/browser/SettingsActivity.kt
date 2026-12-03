@@ -110,12 +110,13 @@ class SettingsActivity : Activity() {
             "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけ、リスト方式のルールで読み込み直す(実験的・不安定)",
             "ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、NewPipe と同じ方法で広告なしのまま内蔵プレイヤーで再生(実験的)",
             "内蔵プレーヤー常用: 動画を選んだら、すべて内蔵プレイヤーで再生(広告なし・字幕/画質/次の動画に対応。実験的)",
-            "ブラウザ優先: ブラウザ内で再生(リスト方式のルール+広告なしの印)。長い読み込み待ちが出たときだけ、その動画を内蔵プレイヤーに切り替える(おすすめ・実験的)"
+            "ブラウザ優先: ブラウザ内で再生(リスト方式のルール+広告なしの印)。長い読み込み待ちが出たときだけ、その動画を内蔵プレイヤーに切り替える(実験的)",
+            "軽め+AdGuard方式: 軽め(自動スキップ)に、広告を出させない要求の書き換えだけを足す。ルール処理が無く軽い(おすすめ・下の書き換え方式は AdGuard 方式がおすすめ)"
         )
-        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 7)]) {
+        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 8)]) {
             // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
             AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 7)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
+                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 8)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
         val waitVals = intArrayOf(5, 8, 12, 0)
@@ -170,7 +171,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.5.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.5.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

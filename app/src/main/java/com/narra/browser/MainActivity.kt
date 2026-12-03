@@ -382,7 +382,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
-        if (Prefs.youtubeMode >= 5) YtNative.warmup()   // 再生開始を早くする準備
+        if (Prefs.youtubeMode in 5..7) YtNative.warmup()   // 再生開始を早くする準備
         for (t in tabs) {
             val wv = t.webView ?: continue
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
