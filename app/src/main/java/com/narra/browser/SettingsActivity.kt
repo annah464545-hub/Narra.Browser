@@ -133,8 +133,10 @@ class SettingsActivity : Activity() {
                 .setSingleChoiceItems(noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { d, i -> Prefs.ytNoAdMethod = noadVals[i]; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
+        switchRow("軽め+AdGuard方式: 広告データの除去(軽量)", "動画情報から広告のデータを取り除き、広告が表示されないようにします(早送りされる広告を減らします)。通信の書き換えなどの重い処理はしません。変更後はページを再読み込みしてください", Prefs.ytLitePrune) { Prefs.ytLitePrune = it }
         ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
         switchRow("AdGuard のルールも使う", "リスト方式・自動切替のとき、uBlock Origin に加えて AdGuard の YouTube 向けルールも使います。動画が読み込まれない場合はオフにしてください", Prefs.ytAdguard) { Prefs.ytAdguard = it; ytRulesInfo.text = ytRulesText() }
+        switchRow("アプリ名のヘッダ(X-Requested-With)を送らない", "サイトに「アプリ内ブラウザ」と判断されにくくなります。Spotify の PC 表示で、アプリのインストールを促されるときなどに有効です。変更後はページを再読み込みしてください", Prefs.hideRequestedWith) { Prefs.hideRequestedWith = it }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
 
         header("広告ブロックのフィルター")
@@ -171,7 +173,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.5.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.5.3 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

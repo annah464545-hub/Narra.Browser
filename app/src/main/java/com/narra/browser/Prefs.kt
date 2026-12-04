@@ -38,10 +38,18 @@ object Prefs {
     var ytNoAdMethod: Int
         get() = sp.getInt("yt_noad_method", 3)
         set(v) { sp.edit().putInt("yt_noad_method", v).apply() }
+    /** 「軽め+AdGuard方式」で、広告データの除去(軽量)も行うか */
+    var ytLitePrune: Boolean
+        get() = sp.getBoolean("yt_lite_prune", true)
+        set(v) { sp.edit().putBoolean("yt_lite_prune", v).apply() }
     /** YouTube のリスト方式で、AdGuard のルールも使うか */
     var ytAdguard: Boolean
         get() = sp.getBoolean("yt_adguard", true)
         set(v) { sp.edit().putBoolean("yt_adguard", v).apply() }
+    /** アプリの名前を伝えるヘッダ(X-Requested-With)を、サイトに送らない */
+    var hideRequestedWith: Boolean
+        get() = sp.getBoolean("hide_xrw", true)
+        set(v) { sp.edit().putBoolean("hide_xrw", v).apply() }
     var blockThirdPartyCookies: Boolean
         get() = sp.getBoolean("block3pc", false)
         set(v) { sp.edit().putBoolean("block3pc", v).apply() }

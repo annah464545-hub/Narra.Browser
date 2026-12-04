@@ -317,6 +317,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * アプリの名前を伝えるヘッダ(X-Requested-With)を送らないようにする。
+     * WebView は、何も指定しないと、すべてのサイトにこのアプリの名前を伝える。サイト側はこれで「アプリ内ブラウザ」と判断し、
+     * Spotify の「アプリをインストール」案内や、ログインの拒否などに使うことがある。
+     */
+    private fun applyRequestedWith(wv: WebView?) {
+        if (wv == null) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) return
+        try {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, if (Prefs.hideRequestedWith) emptySet() else setOf("*"))
+        } catch (_: Exception) { }
+    }
+
     /** PC モードのときに、ページの読み込み前に差し込む JavaScript(navigator の偽装と、画面幅 1280px の指定) */
     private fun desktopJs(): String {
         val full = chromeFullVersion()
@@ -345,6 +358,7 @@ class MainActivity : ComponentActivity() {
         }
         t.webView = wv
         applyUa(t)
+        applyRequestedWith(wv)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
@@ -382,6 +396,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
+        tabs.forEach { applyRequestedWith(it.webView) }   // 設定の変更を反映
         if (Prefs.youtubeMode in 5..7) YtNative.warmup()   // 再生開始を早くする準備
         for (t in tabs) {
             val wv = t.webView ?: continue
