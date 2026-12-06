@@ -544,6 +544,12 @@ class MainActivity : ComponentActivity() {
                     val src = (m.sourceId() ?: "").substringAfterLast('/').take(40)
                     tab.consoleLog.add((if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) "E " else "W ") + m.message().take(300) + (if (src.isNotEmpty()) " [" + src + ":" + m.lineNumber() + "]" else ""))
                 }
+            } else if (tab.consoleLog.size < 200) {
+                // 再生・DRM に関係しそうな、通常のログも少し残す
+                val low = m.message().lowercase()
+                if (listOf("drm", "widevine", "license", "mediakey", "encrypted", "playback", "autoplay", "notallowed", "play()").any { low.contains(it) }) {
+                    tab.consoleLog.add("I " + m.message().take(300))
+                }
             }
             return false
         }
@@ -827,7 +833,8 @@ class MainActivity : ComponentActivity() {
                 val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
                 val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
                     "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・最大40件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー) ---\n" +
-                    (if (con.isEmpty()) "なし" else con.take(40).joinToString("\n"))
+                    (if (con.isEmpty()) "なし" else con.take(40).joinToString("\n")) +
+                    "\n\n--- ブロックした通信(最大30件) ---\n" + synchronized(t.blockedLog) { if (t.blockedLog.isEmpty()) "なし" else t.blockedLog.take(30).joinToString("\n") { it.take(160) } }
                 AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
                     .setPositiveButton("閉じる", null)
                     .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
