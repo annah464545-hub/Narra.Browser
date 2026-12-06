@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
@@ -61,6 +62,7 @@ class BrowserTab(val id: Int, var url: String) {
     @Volatile var pageHost: String? = null
     val blocked = AtomicInteger(0)
     val blockedLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())
+    val consoleLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())   // ページのコンソールのエラー・警告(診断用)
     val handles = ArrayList<ScriptHandler>()
 }
 
@@ -480,6 +482,7 @@ class MainActivity : ComponentActivity() {
             if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
             tab.blocked.set(0)
             tab.blockedLog.clear()
+            tab.consoleLog.clear()
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
                 if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(tab.pageHost)) view.evaluateJavascript(YoutubeAds.js(Prefs.youtubeMode, YoutubeRules.json), null)
@@ -526,6 +529,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class BrowserChrome(val tab: BrowserTab) : WebChromeClient() {
+        /** ページのコンソールに出たエラーと警告を覚えておく(「ページの診断」で見られる) */
+        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                if (tab.consoleLog.size < 200) {
+                    val src = (m.sourceId() ?: "").substringAfterLast('/').take(40)
+                    tab.consoleLog.add((if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) "E " else "W ") + m.message().take(300) + (if (src.isNotEmpty()) " [" + src + ":" + m.lineNumber() + "]" else ""))
+                }
+            }
+            return false
+        }
+
         /** 動画の読み込み中に出る、灰色の背景に黒い再生マークの画像を、真っ黒な画像に置き換える */
         override fun getDefaultVideoPoster(): Bitmap? {
             val b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
@@ -749,6 +763,7 @@ class MainActivity : ComponentActivity() {
                 if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
             })
             items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
+            items.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
             items.add("共有" to { shareText(url) })
@@ -779,6 +794,37 @@ class MainActivity : ComponentActivity() {
                 .setPositiveButton("閉じる", null)
                 .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
         }
+    }
+
+    /** ページから見える UA・端末情報・DRM(Widevine)の対応状況と、コンソールのエラーを表示する */
+    private fun diagnosePage(t: BrowserTab) {
+        val wv = t.webView ?: return
+        val js = "(function(){var r={};r.ua=navigator.userAgent;r.platform=navigator.platform;r.touch=navigator.maxTouchPoints;" +
+            "try{var u=navigator.userAgentData;r.uad=u?(u.platform+' mobile='+u.mobile+' brands='+u.brands.map(function(b){return b.brand+'/'+b.version}).join(',')):'なし';}catch(e){r.uad='取得失敗';}" +
+            "r.screen=screen.width+'x'+screen.height+' inner='+innerWidth+'x'+innerHeight+' dpr='+devicePixelRatio;r.eme='確認中';window.__narraDiag=r;" +
+            "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
+            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
+            "return 'ok';})()"
+        wv.evaluateJavascript(js, null)
+        toast("診断しています…")
+        Handler(Looper.getMainLooper()).postDelayed({
+            wv.evaluateJavascript("JSON.stringify(window.__narraDiag||{})") { raw ->
+                var info = ""
+                try {
+                    val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
+                    val o = org.json.JSONObject(str)
+                    info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明")
+                } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
+                val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
+                val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
+                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・古い順で最大30件) ---\n" +
+                    (if (con.isEmpty()) "なし" else con.take(30).joinToString("\n"))
+                AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
+                    .setPositiveButton("閉じる", null)
+                    .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+            }
+        }, 1500)
     }
 
     private fun showBlockedLog(t: BrowserTab) {
