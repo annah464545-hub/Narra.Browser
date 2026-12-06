@@ -509,8 +509,16 @@ class MainActivity : ComponentActivity() {
             if (isCurrent(tab)) updateBar()
         }
 
+        /** 読み込みに失敗した通信(名前解決・接続の失敗など)と、HTTP の失敗(400番台以上)を、診断用に覚えておく */
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            if (tab.consoleLog.size < 200) tab.consoleLog.add("H " + errorResponse.statusCode + " " + request.method + " " + request.url.toString().take(160))
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!request.isForMainFrame) return
+            if (!request.isForMainFrame) {
+                if (tab.consoleLog.size < 200) tab.consoleLog.add("N " + error.description + " " + request.method + " " + request.url.toString().take(160))
+                return
+            }
             val failing = request.url.toString()
             val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
                 "<body style='font-family:sans-serif;padding:24px;color:#333'><h3>ページを開けませんでした</h3>" +
@@ -818,8 +826,8 @@ class MainActivity : ComponentActivity() {
                 } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
                 val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
                 val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
-                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・古い順で最大30件) ---\n" +
-                    (if (con.isEmpty()) "なし" else con.take(30).joinToString("\n"))
+                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・最大40件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー) ---\n" +
+                    (if (con.isEmpty()) "なし" else con.take(40).joinToString("\n"))
                 AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
                     .setPositiveButton("閉じる", null)
                     .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
