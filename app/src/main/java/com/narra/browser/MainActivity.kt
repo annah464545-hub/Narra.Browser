@@ -816,6 +816,9 @@ class MainActivity : ComponentActivity() {
         val js = "(function(){var r={};r.ua=navigator.userAgent;r.platform=navigator.platform;r.touch=navigator.maxTouchPoints;" +
             "try{var u=navigator.userAgentData;r.uad=u?(u.platform+' mobile='+u.mobile+' brands='+u.brands.map(function(b){return b.brand+'/'+b.version}).join(',')):'なし';}catch(e){r.uad='取得失敗';}" +
             "r.screen=screen.width+'x'+screen.height+' inner='+innerWidth+'x'+innerHeight+' dpr='+devicePixelRatio;r.eme='確認中';window.__narraDiag=r;" +
+            "try{r.vis=document.visibilityState+' focus='+document.hasFocus();r.ms=(navigator.mediaSession?navigator.mediaSession.playbackState:'なし');" +
+            "r.media=Array.prototype.map.call(document.querySelectorAll('audio,video'),function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' muted='+e.muted+' vol='+e.volume+' err='+(e.error?(e.error.code+':'+(e.error.message||'')):'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
+            "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
             "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
             "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
             "return 'ok';})()"
@@ -828,7 +831,9 @@ class MainActivity : ComponentActivity() {
                     val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
-                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明")
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") +
+                        "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
+                        "\n音声・動画の要素:\n" + o.optString("media", "なし")
                 } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
                 val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
                 val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
