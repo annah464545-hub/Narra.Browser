@@ -383,6 +383,9 @@ class MainActivity : ComponentActivity() {
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
         } catch (_: Exception) { }
+        try {
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
+        } catch (_: Exception) { }
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
         }
@@ -901,6 +904,64 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Spotify のデスクトップ版プレーヤーが要求する EME(Widevine)設定を、WebView が受け付けられる形に落として再試行する互換シム */
+        private val SPOTIFY_ORIGINS = setOf("https://open.spotify.com")
+
+        private const val SPOTIFY_EME_JS = """
+(function(){
+  try{
+    var orig = navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator);
+    if(orig){
+      function caps(list){
+        if(!list) return list;
+        return list.map(function(x){
+          var y={}; for(var k in x) y[k]=x[k];
+          if(y.robustness && y.robustness.indexOf('HW_SECURE')===0) y.robustness='SW_SECURE_DECODE';
+          return y;
+        });
+      }
+      function downgrade(cfg){
+        var c={}; for(var k in cfg) c[k]=cfg[k];
+        if(c.persistentState==='required') c.persistentState='optional';
+        if(c.distinctiveIdentifier==='required') c.distinctiveIdentifier='optional';
+        c.audioCapabilities=caps(c.audioCapabilities);
+        c.videoCapabilities=caps(c.videoCapabilities);
+        return c;
+      }
+      navigator.requestMediaKeySystemAccess=function(ks,configs){
+        return orig(ks,configs).catch(function(e){
+          var dg=configs.map(downgrade);
+          return orig(ks,dg).catch(function(e2){
+            var minimal=dg.map(function(c){
+              return {initDataTypes:c.initDataTypes||['cenc'],audioCapabilities:c.audioCapabilities,persistentState:'optional',distinctiveIdentifier:'optional'};
+            });
+            return orig(ks,minimal);
+          });
+        });
+      };
+    }
+  }catch(e){}
+  try{
+    var mc=navigator.mediaCapabilities;
+    if(mc && mc.decodingInfo){
+      var odi=mc.decodingInfo.bind(mc);
+      mc.decodingInfo=function(info){
+        return odi(info).then(function(r){
+          if(r && r.supported) return r;
+          if(info && info.keySystemConfiguration){
+            var c2=JSON.parse(JSON.stringify(info));
+            var k=c2.keySystemConfiguration;
+            if(k.robustness && k.robustness.indexOf('HW_SECURE')===0) k.robustness='SW_SECURE_DECODE';
+            return odi(c2);
+          }
+          return r;
+        }).catch(function(){ return odi(info); });
+      };
+    }
+  }catch(e){}
+})();
+"""
+
         private const val DESKTOP_JS = """
 (function(){
 function def(o,k,g){ try{ Object.defineProperty(o,k,{get:g,configurable:true}); }catch(e){} }
