@@ -917,449 +917,94 @@ class MainActivity : ComponentActivity() {
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
-    window.__narraMediaEls = window.__narraMediaEls || [];
-    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>160) window.__narraEmeLog.shift(); }catch(e){} }
-    function shortUrl(u){ try{ var x=new URL(u, location.href); return x.host+x.pathname; }catch(e){ return String(u||'').split('?')[0].slice(0,100); } }
-    function errName(e){ try{ return (e&&e.name?e.name+': ':'')+String(e&&e.message?e.message:e).slice(0,120); }catch(x){ return '不明'; } }
-    log('v5記録開始');
-
-    // ---- requestMediaKeySystemAccess: v4の緩和ラダーを維持 ----
-    var orig = navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator);
-    if(orig){
-      function caps(list){
-        if(!list) return list;
-        return list.map(function(x){
-          var y={}; for(var k in x) y[k]=x[k];
-          if(y.robustness && y.robustness.indexOf('HW_SECURE')===0) y.robustness='SW_SECURE_DECODE';
-          return y;
-        });
-      }
-      function downgrade(cfg){
-        var c={}; for(var k in cfg) c[k]=cfg[k];
-        if(c.persistentState==='required') c.persistentState='optional';
-        if(c.distinctiveIdentifier==='required') c.distinctiveIdentifier='optional';
-        if(c.sessionTypes){
-          var st=[], seen={};
-          c.sessionTypes.forEach(function(t){ var u=(t==='persistent-license')?'temporary':t; if(!seen[u]){seen[u]=1; st.push(u);} });
-          c.sessionTypes=st;
-        }
-        c.audioCapabilities=caps(c.audioCapabilities);
-        c.videoCapabilities=caps(c.videoCapabilities);
-        return c;
-      }
-      navigator.requestMediaKeySystemAccess=function(ks,configs){
-        if(ks.indexOf('widevine')<0) return orig(ks,configs);
-        return orig(ks,configs).then(function(a){ log('EME成功(そのまま)'); return a; }).catch(function(e){
-          log('EME拒否(そのまま): '+errName(e));
-          var dg=configs.map(downgrade);
-          return orig(ks,dg).then(function(a){ log('EME成功(条件を落として)'); return a; }).catch(function(e2){
-            log('EME拒否(条件を落としても): '+errName(e2));
-            var minimal=dg.map(function(c){
-              return {initDataTypes:c.initDataTypes||['cenc'],sessionTypes:['temporary'],audioCapabilities:(c.audioCapabilities&&c.audioCapabilities.length)?c.audioCapabilities:[{contentType:'audio/mp4;codecs="mp4a.40.2"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'};
-            });
-            return orig(ks,minimal).then(function(a){ log('EME成功(最小構成)'); return a; }).catch(function(e3){ log('EME拒否(最小構成でも): '+errName(e3)); throw e3; });
-          });
-        });
-      };
-    }
-
-    // ---- createMediaKeys / 採用された設定の記録 ----
-    if(window.MediaKeySystemAccess && MediaKeySystemAccess.prototype && MediaKeySystemAccess.prototype.createMediaKeys){
-      var ocmk = MediaKeySystemAccess.prototype.createMediaKeys;
-      MediaKeySystemAccess.prototype.createMediaKeys = function(){
-        var self=this;
-        var r = ocmk.call(this);
-        if(r && r.then){
-          r.then(function(){
-            try{
-              var c = self.getConfiguration ? self.getConfiguration() : null;
-              if(c){
-                var ac=(c.audioCapabilities||[]).map(function(x){ return (x.robustness||'-')+(x.encryptionScheme?('/'+x.encryptionScheme):''); }).join(',');
-                log('createMediaKeys成功 設定: st='+(c.sessionTypes||[]).join(',')+' idt='+(c.initDataTypes||[]).join(',')+' ac='+ac);
-              } else log('createMediaKeys成功');
-            }catch(e){ log('createMediaKeys成功'); }
-          }).catch(function(e){ log('createMediaKeys拒否: '+errName(e)); });
-        }
-        return r;
-      };
-    }
-
-    // ---- getStatusForPolicy(HDCP確認): 使えない場合はHDCP要求なしで再試行 ----
-    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.getStatusForPolicy){
-      var ogsp = MediaKeys.prototype.getStatusForPolicy;
-      MediaKeys.prototype.getStatusForPolicy = function(policy){
-        var self=this;
-        var hdcp = (policy && policy.minHdcpVersion) || '';
-        var r;
-        try{ r = ogsp.call(this, policy); }catch(e){ log('getStatusForPolicy例外: '+errName(e)); throw e; }
-        if(r && r.then){
-          return r.then(function(st){
-            log('getStatusForPolicy(hdcp='+hdcp+')='+st);
-            if(st==='usable' || !hdcp) return st;
-            return ogsp.call(self, {minHdcpVersion:''}).then(function(st2){
-              log('getStatusForPolicy再試行(hdcpなし)='+st2);
-              return st2;
-            }).catch(function(){ return st; });
-          }).catch(function(e){
-            log('getStatusForPolicy拒否(hdcp='+hdcp+'): '+errName(e));
-            if(!hdcp) throw e;
-            return ogsp.call(self, {minHdcpVersion:''}).then(function(st2){
-              log('getStatusForPolicy再試行(hdcpなし)='+st2);
-              return st2;
-            });
-          });
-        }
-        return r;
-      };
-    }
-
-    // ---- setServerCertificate の記録 ----
-    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.setServerCertificate){
-      var ossc = MediaKeys.prototype.setServerCertificate;
-      MediaKeys.prototype.setServerCertificate = function(cert){
-        var r = ossc.call(this, cert);
-        if(r && r.then){ r.then(function(ok){ log('setServerCertificate結果='+ok); }).catch(function(e){ log('setServerCertificate拒否: '+errName(e)); }); }
-        else log('setServerCertificate呼び出し');
-        return r;
-      };
-    }
-
-    // ---- セッションの記録(v4維持+initData情報) ----
-    function instrumentSession(s){
-      try{
-        s.addEventListener('message', function(ev){ log('ライセンス要求生成: '+ev.messageType+' ('+(ev.message?ev.message.byteLength:0)+' bytes) sid='+(s.sessionId||'-')); });
-        s.addEventListener('keystatuseschange', function(){ try{ var ks=[]; s.keyStatuses.forEach(function(v,k){ ks.push(v); }); log('鍵状態: '+ks.join(',')); }catch(e){} });
-        var ogr = s.generateRequest.bind(s);
-        s.generateRequest = function(t, d){ log('generateRequest: '+t+' ('+(d?d.byteLength:0)+' bytes)'); var r=ogr(t,d); if(r&&r.then){ r.then(function(){ log('generateRequest 成功'); }).catch(function(e){ log('generateRequest 拒否: '+errName(e)); }); } return r; };
-        var oup = s.update.bind(s);
-        s.update = function(d){ log('ライセンス応答を適用 ('+(d?d.byteLength:0)+' bytes)'); var r=oup(d); if(r&&r.then){ r.then(function(){ log('ライセンス適用 成功'); }).catch(function(e){ log('ライセンス適用 拒否: '+errName(e)); }); } return r; };
-      }catch(e){}
-      return s;
-    }
-    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.createSession){
-      var ocs = MediaKeys.prototype.createSession;
-      MediaKeys.prototype.createSession = function(sessionType){
-        var st = sessionType || 'temporary';
-        try{
-          var s = ocs.call(this, st);
-          log('セッション作成成功: '+st);
-          return instrumentSession(s);
-        }catch(e){
-          log('セッション作成拒否('+st+'): '+errName(e));
-          if(st!=='temporary'){
-            var s2 = ocs.call(this, 'temporary');
-            log('セッション作成成功(temporaryに落として)');
-            return instrumentSession(s2);
-          }
-          throw e;
-        }
-      };
-    }
-
-    // ---- setMediaKeys の記録(v4維持) ----
-    if(window.HTMLMediaElement && HTMLMediaElement.prototype && HTMLMediaElement.prototype.setMediaKeys){
-      var osmk = HTMLMediaElement.prototype.setMediaKeys;
-      HTMLMediaElement.prototype.setMediaKeys = function(mk){
-        log('setMediaKeys 呼び出し');
-        var r = osmk.call(this, mk);
-        if(r && r.then){ r.then(function(){ log('setMediaKeys 成功'); }).catch(function(e){ log('setMediaKeys 拒否: '+errName(e)); }); }
-        return r;
-      };
-    }
-
-    // ---- メディア要素の追跡: DOM外の要素(new Audio等)も捕まえる ----
-    function trackMedia(el){
-      try{
-        if(!el || el.__narraTracked) return el;
-        el.__narraTracked = true;
-        window.__narraMediaEls.push(el);
-        log('メディア要素作成: '+el.tagName);
-        ['encrypted','waitingforkey','error','play','playing','pause','waiting','stalled','canplay','canplaythrough','loadedmetadata','emptied','loadstart'].forEach(function(t){
-          el.addEventListener(t, function(ev){
-            var extra='';
-            if(t==='encrypted'){ extra=' initDataType='+(ev.initDataType||'-')+' ('+(ev.initData?ev.initData.byteLength:0)+' bytes)'; }
-            if(t==='error'){ extra=' err='+(el.error?el.error.code+':'+(el.error.message||''):'-'); }
-            log('メディア事象 '+t+' ready='+el.readyState+' net='+el.networkState+extra);
-          });
-        });
-      }catch(e){}
-      return el;
-    }
+    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>260) window.__narraEmeLog.shift(); }catch(e){} }
+    log('v7記録開始 crossOriginIsolated=' + window.crossOriginIsolated + ' SAB=' + (typeof SharedArrayBuffer) + ' AudioWorklet=' + (typeof AudioWorkletNode) + ' locks=' + (navigator.locks ? '有' : '無') + ' BC=' + (typeof BroadcastChannel));
     try{
-      var oce = document.createElement.bind(document);
-      document.createElement = function(tag){
-        var el = oce.apply(document, arguments);
-        var tg = String(tag||'').toLowerCase();
-        if(tg==='audio' || tg==='video') trackMedia(el);
-        return el;
-      };
-    }catch(e){}
-    try{
-      if(window.Audio){
-        var OAudio = window.Audio;
-        window.Audio = function(src){ var el = src ? new OAudio(src) : new OAudio(); return trackMedia(el); };
-        window.Audio.prototype = OAudio.prototype;
-      }
-    }catch(e){}
-    if(window.HTMLMediaElement && HTMLMediaElement.prototype){
-      var oplay = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function(){
-        trackMedia(this);
-        log('play()呼び出し ready='+this.readyState);
-        var r = oplay.call(this);
-        if(r && r.then){ r.then(function(){ log('play()成功'); }).catch(function(e){ log('play()拒否: '+errName(e)); }); }
-        return r;
-      };
-      var oload = HTMLMediaElement.prototype.load;
-      HTMLMediaElement.prototype.load = function(){ trackMedia(this); log('load()呼び出し'); return oload.call(this); };
-    }
-
-    // ---- MediaSource / SourceBuffer の記録 ----
-    try{
-      if(window.MediaSource){
-        var OMS = window.MediaSource;
-        var omsSupported = OMS.isTypeSupported && OMS.isTypeSupported.bind(OMS);
-        if(omsSupported){
-          var seenFalse = {};
-          OMS.isTypeSupported = function(t){
-            var ok = omsSupported(t);
-            if(!ok && !seenFalse[t]){ seenFalse[t]=1; log('isTypeSupported=false: '+String(t).slice(0,80)); }
-            return ok;
-          };
-        }
-        var oasb = OMS.prototype && OMS.prototype.addSourceBuffer;
-        if(oasb){
-          OMS.prototype.addSourceBuffer = function(type){
-            log('SourceBuffer追加: '+String(type).slice(0,80));
-            var sb;
-            try{ sb = oasb.call(this, type); }catch(e){ log('SourceBuffer追加拒否: '+errName(e)); throw e; }
-            try{
-              sb.addEventListener('error', function(){ log('SourceBuffer エラー'); });
-              var oab = sb.appendBuffer.bind(sb);
-              var n = 0;
-              sb.appendBuffer = function(d){ n++; if(n<=3) log('appendBuffer #'+n+' ('+(d?d.byteLength:0)+' bytes)'); return oab(d); };
-            }catch(e){}
-            return sb;
-          };
-        }
-        window.MediaSource = function(){
-          var ms = new OMS();
-          log('MediaSource作成');
-          try{
-            ms.addEventListener('sourceopen', function(){ log('MediaSource sourceopen'); });
-            ms.addEventListener('sourceended', function(){ log('MediaSource sourceended'); });
-            ms.addEventListener('sourceclose', function(){ log('MediaSource sourceclose'); });
-          }catch(e){}
-          return ms;
-        };
-        window.MediaSource.prototype = OMS.prototype;
-        window.MediaSource.isTypeSupported = OMS.isTypeSupported;
-        if(OMS.canConstructInDedicatedWorker!==undefined){ try{ window.MediaSource.canConstructInDedicatedWorker = OMS.canConstructInDedicatedWorker; }catch(e){} }
-      }
-    }catch(e){}
-
-    // ---- 通信の記録(fetch/XHR)。クエリ文字列は記録しない ----
-    function interesting(u){ return /license|widevine|\/audio\/|audio-ak|token|playback|metadata|storage-resolve|apresolve|dealer|manifest|keymaster|connect-state|track-playback/i.test(u||''); }
-    if(window.fetch){
-      var of = window.fetch.bind(window);
-      window.fetch = function(input, init){
-        var u = (typeof input==='string') ? input : (input && input.url) || '';
-        var r = of(input, init);
-        if(interesting(u)){ log('fetch '+((init&&init.method)||'GET')+' '+shortUrl(u)); r.then(function(res){ log('fetch結果 '+res.status+' '+shortUrl(u)); }).catch(function(e){ log('fetch失敗 '+errName(e)+' '+shortUrl(u)); }); }
-        return r;
-      };
-    }
-    try{
-      if(window.XMLHttpRequest){
-        var oxopen = XMLHttpRequest.prototype.open;
-        var oxsend = XMLHttpRequest.prototype.send;
-        XMLHttpRequest.prototype.open = function(method, url){ try{ this.__narraUrl=String(url||''); this.__narraMethod=method; }catch(e){} return oxopen.apply(this, arguments); };
-        XMLHttpRequest.prototype.send = function(){
-          var xhr=this;
-          try{
-            if(xhr.__narraUrl && interesting(xhr.__narraUrl)){
-              log('XHR '+(xhr.__narraMethod||'GET')+' '+shortUrl(xhr.__narraUrl));
-              xhr.addEventListener('loadend', function(){ log('XHR結果 '+xhr.status+' '+shortUrl(xhr.__narraUrl)); });
-            }
-          }catch(e){}
-          return oxsend.apply(this, arguments);
-        };
-      }
-    }catch(e){}
-
-    // ---- dealer等のWebSocketの記録 ----
-    try{
-      if(window.WebSocket){
-        var OWS = window.WebSocket;
+      var OWS2 = window.WebSocket;
+      if(OWS2){
         window.WebSocket = function(url, protocols){
-          var ws = protocols ? new OWS(url, protocols) : new OWS(url);
-          var label = shortUrl(url);
-          var got = 0;
-          log('WS接続開始 '+label);
-          try{
-            ws.addEventListener('open', function(){ log('WS接続成功 '+label); });
-            ws.addEventListener('error', function(){ log('WSエラー '+label); });
-            ws.addEventListener('close', function(ev){ log('WS切断 '+label+' code='+ev.code+' clean='+ev.wasClean+' 受信='+got); });
-            ws.addEventListener('message', function(){ got++; if(got===1) log('WS初回メッセージ受信 '+label); });
-          }catch(e){}
-          return ws;
-        };
-        window.WebSocket.prototype = OWS.prototype;
-        window.WebSocket.CONNECTING = OWS.CONNECTING; window.WebSocket.OPEN = OWS.OPEN;
-        window.WebSocket.CLOSING = OWS.CLOSING; window.WebSocket.CLOSED = OWS.CLOSED;
-      }
-    }catch(e){}
-
-    // ---- AudioContext の記録 ----
-    try{
-      var OAC = window.AudioContext || window.webkitAudioContext;
-      if(OAC){
-        var NAC = function(){ var ac = arguments.length ? new OAC(arguments[0]) : new OAC(); log('AudioContext作成 state='+ac.state); try{ ac.addEventListener('statechange', function(){ log('AudioContext state='+ac.state); }); var oresume = ac.resume.bind(ac); ac.resume = function(){ var r=oresume(); if(r&&r.then){ r.then(function(){ log('AudioContext resume成功 state='+ac.state); }).catch(function(e){ log('AudioContext resume拒否: '+errName(e)); }); } return r; }; }catch(e){} return ac; };
-        NAC.prototype = OAC.prototype;
-        window.AudioContext = NAC;
-        if(window.webkitAudioContext) window.webkitAudioContext = NAC;
-      }
-    }catch(e){}
-
-    // ---- 未処理の例外を記録 ----
-    try{
-      window.addEventListener('unhandledrejection', function(ev){ log('未処理の拒否: '+errName(ev.reason)); });
-      var seenErr = {};
-      window.addEventListener('error', function(ev){
-        var m = String(ev.message||'').slice(0,140);
-        if(m && !seenErr[m]){ seenErr[m]=1; log('ページ例外: '+m); }
-      });
-    }catch(e){}
-  }catch(e){}
-
-  // ---- mediaCapabilities.decodingInfo: 記録+保護レベルを落として再試行 ----
-  try{
-    var mc=navigator.mediaCapabilities;
-    if(mc && mc.decodingInfo){
-      var odi=mc.decodingInfo.bind(mc);
-      function logResult(tag, info, r){
-        try{
-          var k = info && info.keySystemConfiguration;
-          log('decodingInfo'+tag+': ks='+(k?k.keySystem:'-')+' rob='+(k?(k.robustness||'-'):'-')+' ct='+String((info&&info.audio&&info.audio.contentType)||(info&&info.video&&info.video.contentType)||'-').slice(0,60)+' => supported='+(r?r.supported:'?')+' smooth='+(r?r.smooth:'?')+' power='+(r?r.powerEfficient:'?'));
-        }catch(e){}
-      }
-      mc.decodingInfo=function(info){
-        return odi(info).then(function(r){
-          logResult('', info, r);
-          if(r && r.supported) return r;
-          if(!info || !info.keySystemConfiguration) return r;
-          var ladder=['SW_SECURE_DECODE','SW_SECURE_CRYPTO'];
-          function tryNext(i){
-            if(i>=ladder.length){
-              // 最終手段: 実在のWidevineアクセスを付けて「再生可」と返す(実際の復号可否はCDMが決める)
-              var origReq = navigator.requestMediaKeySystemAccess;
-              if(!origReq) return Promise.resolve(r);
-              return origReq.call(navigator, info.keySystemConfiguration.keySystem || 'com.widevine.alpha', [{initDataTypes:['cenc'],sessionTypes:['temporary'],audioCapabilities:[{contentType:'audio/mp4;codecs="mp4a.40.2"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'}]).then(function(access){
-                log('decodingInfo最終手段: 実アクセス付きで再生可を返す');
-                return {supported:true, smooth:true, powerEfficient:true, keySystemAccess:access};
-              }).catch(function(){ return r; });
+          var ws = protocols ? new OWS2(url, protocols) : new OWS2(url);
+          var osend = ws.send.bind(ws);
+          var nsend = 0;
+          ws.send = function(d){
+            nsend++;
+            if(nsend <= 8){
+              var info = '';
+              try{
+                if(typeof d === 'string'){ var j = JSON.parse(d); info = 'type=' + (j.type||'-') + ' keys=' + Object.keys(j).slice(0,6).join(','); }
+                else info = 'バイナリ ' + (d && d.byteLength ? d.byteLength : '?') + ' bytes';
+              }catch(e){ info = '文字列 len=' + String(d).length; }
+              log('WS送信 ' + info);
             }
-            var c2=JSON.parse(JSON.stringify(info));
-            c2.keySystemConfiguration.robustness=ladder[i];
-            return odi(c2).then(function(r2){
-              logResult('(rob='+ladder[i]+')', c2, r2);
-              if(r2 && r2.supported) return r2;
-              return tryNext(i+1);
-            }).catch(function(){ return tryNext(i+1); });
-          }
-          return tryNext(0);
-        }).catch(function(e){ log('decodingInfo例外: '+errName(e)); return odi(info); });
-      };
-    }
-  }catch(e){}
-})();(function(){
-  try{
-    window.__narraEmeLog = window.__narraEmeLog || [];
-    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>220) window.__narraEmeLog.shift(); }catch(e){} }
-    log('v6記録開始 setServerCertificate=' + (window.MediaKeys && MediaKeys.prototype ? typeof MediaKeys.prototype.setServerCertificate : 'MediaKeysなし') + ' chrome=' + (window.chrome ? '有' : '無') + ' plugins=' + (navigator.plugins ? navigator.plugins.length : 'なし') + ' SAB=' + (typeof SharedArrayBuffer));
-    if(!window.chrome){ try{ window.chrome = {}; log('window.chrome を補完'); }catch(e){} }
-    try{
-      if(navigator.plugins && navigator.plugins.length===0){
-        var pl = [{name:'PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Chrome PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Chromium PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Microsoft Edge PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'WebKit built-in PDF',filename:'internal-pdf-viewer',description:'Portable Document Format'}];
-        pl.item = function(i){ return pl[i]||null; };
-        pl.namedItem = function(n){ for(var i=0;i<pl.length;i++) if(pl[i].name===n) return pl[i]; return null; };
-        pl.refresh = function(){};
-        Object.defineProperty(navigator, 'plugins', { get: function(){ return pl; }, configurable: true });
-        log('navigator.plugins を補完');
-      }
-    }catch(e){}
-    try{
-      var OWS = window.WebSocket;
-      if(OWS){
-        var nws = 0;
-        window.WebSocket = function(url, protocols){
-          var ws = protocols ? new OWS(url, protocols) : new OWS(url);
-          var id = ++nws;
+            return osend(d);
+          };
           ws.addEventListener('message', function(ev){
             try{
               var d = ev.data;
-              if(typeof d === 'string'){
-                var info = 'len=' + d.length;
-                try{
-                  var j = JSON.parse(d);
-                  info += ' type=' + (j.type||'-');
-                  if(j.payloads && j.payloads[0]) info += ' payloadKeys=' + Object.keys(j.payloads[0]).slice(0,6).join(',');
-                  if(j.headers) info += ' headerKeys=' + Object.keys(j.headers).slice(0,6).join(',');
-                }catch(e2){}
-                log('WS受信#'+id+' '+info);
-              } else {
-                log('WS受信#'+id+' バイナリ');
+              if(typeof d === 'string' && d.length > 20){
+                var j2 = JSON.parse(d);
+                var extra = '';
+                if(j2.payloads && j2.payloads[0]){
+                  var p0 = j2.payloads[0];
+                  if(typeof p0 === 'string') extra = ' payload文字列 len=' + p0.length;
+                  else extra = ' payloadKeys=' + Object.keys(p0).slice(0,8).join(',');
+                }
+                if(j2.uri) extra += ' uri=' + j2.uri;
+                log('WS受信詳細 type=' + (j2.type||'-') + extra);
               }
             }catch(e){}
           });
-          ws.addEventListener('close', function(ev){ log('WS切断#'+id+' code='+ev.code); });
-          ws.addEventListener('error', function(){ log('WSエラー#'+id); });
           return ws;
         };
-        window.WebSocket.prototype = OWS.prototype;
-        window.WebSocket.CONNECTING = OWS.CONNECTING; window.WebSocket.OPEN = OWS.OPEN; window.WebSocket.CLOSING = OWS.CLOSING; window.WebSocket.CLOSED = OWS.CLOSED;
+        window.WebSocket.prototype = OWS2.prototype;
+        window.WebSocket.CONNECTING = OWS2.CONNECTING; window.WebSocket.OPEN = OWS2.OPEN; window.WebSocket.CLOSING = OWS2.CLOSING; window.WebSocket.CLOSED = OWS2.CLOSED;
       }
     }catch(e){}
     try{
-      var OW = window.Worker;
-      if(OW){
-        window.Worker = function(url, opts){
-          log('Worker作成: ' + String(url).slice(0,60));
-          var w = opts ? new OW(url, opts) : new OW(url);
-          w.addEventListener('error', function(ev){ log('Workerエラー: ' + (ev.message||ev.type||'')); });
-          return w;
-        };
-        window.Worker.prototype = OW.prototype;
-      }
-    }catch(e){}
-    try{
-      var ocpt = HTMLMediaElement.prototype.canPlayType;
-      var ncpt = 0;
-      HTMLMediaElement.prototype.canPlayType = function(t){
-        var r = ocpt.call(this, t);
-        if(ncpt < 12){ ncpt++; log('canPlayType '+t+' = '+(r||'不可')); }
-        return r;
-      };
-    }catch(e){}
-    try{
-      var mc = navigator.mediaCapabilities;
-      if(mc && mc.decodingInfo){
-        var odi2 = mc.decodingInfo.bind(mc);
-        var ndi = 0;
-        mc.decodingInfo = function(info){
-          var r = odi2(info);
-          if(ndi < 12){ ndi++; var desc = ''; try{ desc = (info.type||'')+' '+((info.audio&&info.audio.contentType)||(info.video&&info.video.contentType)||'')+' ks='+((info.keySystemConfiguration&&info.keySystemConfiguration.keySystem)||'-')+' rob='+((info.keySystemConfiguration&&info.keySystemConfiguration.robustness)||'-'); }catch(e){} r.then(function(res){ log('decodingInfo '+desc+' -> supported='+(res&&res.supported)+' smooth='+(res&&res.smooth)); }).catch(function(e){ log('decodingInfo拒否 '+desc+': '+e); }); }
+      if(window.fetch){
+        var of2 = window.fetch.bind(window);
+        window.fetch = function(input, init){
+          var u = (typeof input==='string') ? input : (input && input.url) || '';
+          var r = of2(input, init);
+          try{
+            if(/player\/command|connect-state\/v1\/devices|track-playback\/v1\/devices/.test(u) && init && init.body){
+              var b = '';
+              try{ var bj = JSON.parse(init.body); b = 'keys=' + Object.keys(bj).slice(0,8).join(','); if(bj.command) b += ' commandKeys=' + Object.keys(bj.command).slice(0,8).join(','); if(bj.device) b += ' deviceKeys=' + Object.keys(bj.device).slice(0,8).join(','); }catch(e){ b = '本文 len=' + String(init.body).length; }
+              log('送信本文 ' + u.split('/').slice(-2).join('/') + ' ' + b);
+            }
+            if(/melody\/v1\/msg\/batch/.test(u)){
+              r.then(function(res){ try{ res.clone().text().then(function(t){ log('melody応答 len=' + t.length + ' 先頭=' + t.slice(0,80).replace(/[^\x20-\x7E]/g,'.')); }).catch(function(){}); }catch(e){} }).catch(function(){});
+            }
+          }catch(e){}
           return r;
         };
       }
     }catch(e){}
     try{
-      var ocou = URL.createObjectURL.bind(URL);
-      URL.createObjectURL = function(obj){
-        var r = ocou(obj);
-        try{ if(obj && window.MediaSource && obj instanceof MediaSource) log('MediaSourceのURL作成'); }catch(e){}
-        return r;
-      };
+      var OAC = window.AudioContext || window.webkitAudioContext;
+      if(OAC){
+        var NAC = function(opts){
+          var ac = opts ? new OAC(opts) : new OAC();
+          log('AudioContext作成 state=' + ac.state + ' rate=' + ac.sampleRate);
+          try{
+            if(ac.audioWorklet && ac.audioWorklet.addModule){
+              var oam = ac.audioWorklet.addModule.bind(ac.audioWorklet);
+              ac.audioWorklet.addModule = function(u){ log('AudioWorklet追加: ' + String(u).slice(0,60)); var r = oam(u); if(r && r.then){ r.then(function(){ log('AudioWorklet追加 成功'); }).catch(function(e){ log('AudioWorklet追加 拒否: ' + e); }); } return r; };
+            } else {
+              log('AudioWorkletなし');
+            }
+          }catch(e){}
+          return ac;
+        };
+        NAC.prototype = OAC.prototype;
+        window.AudioContext = NAC;
+      }
+    }catch(e){}
+    try{
+      if(navigator.mediaSession && navigator.mediaSession.setActionHandler){
+        var osah = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+        navigator.mediaSession.setActionHandler = function(a, h){ log('mediaSession操作登録: ' + a); return osah(a, h); };
+      }
     }catch(e){}
   }catch(e){}
 })();
