@@ -1,0 +1,1310 @@
+package com.narra.browser
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
+
+class BrowserTab(val id: Int, var url: String) {
+    var webView: WebView? = null
+    var title: String = ""
+    var progress: Int = 100
+    var desktop = false
+    @Volatile var pageHost: String? = null
+    val blocked = AtomicInteger(0)
+    val blockedLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())
+    val consoleLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())   // ページのコンソールのエラー・警告(診断用)
+    val handles = ArrayList<ScriptHandler>()
+}
+
+class MainActivity : ComponentActivity() {
+    private val tabs = ArrayList<BrowserTab>()
+    private var cur = -1
+    private var nextId = 1
+
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var column: LinearLayout
+    private lateinit var content: FrameLayout
+    private lateinit var urlBox: EditText
+    private lateinit var progressBar: ProgressBar
+    private lateinit var reloadBtn: TextView
+    private lateinit var tabsBtn: TextView
+    private lateinit var backBtn: TextView
+    private lateinit var fwdBtn: TextView
+    private lateinit var fullscreenHost: FrameLayout
+
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val cb = fileCallback
+        fileCallback = null
+        cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
+    }
+
+    private var defaultUa = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun currentTab(): BrowserTab? = tabs.getOrNull(cur)
+    private fun isCurrent(t: BrowserTab) = currentTab() === t
+
+    // ------------------------------------------------------------------ 画面の組み立て
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        buildUi()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { handleBack() }
+        })
+
+        val session = Prefs.loadSession()
+        if (session != null) {
+            for (u in session.first) tabs.add(BrowserTab(nextId++, u))
+            selectTab(session.second.coerceIn(0, tabs.size - 1))
+        }
+        handleIntent(intent)
+        if (tabs.isEmpty()) openNewTab(Prefs.homepage)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        val data = i.data ?: return
+        if (i.action == Intent.ACTION_VIEW && (data.scheme == "http" || data.scheme == "https")) {
+            openNewTab(data.toString())
+            i.data = null
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun buildUi() {
+        rootFrame = FrameLayout(this)
+        rootFrame.setBackgroundColor(Color.BLACK)
+        column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setBackgroundColor(Ui.BAR)
+
+        // 上のバー: アドレス欄＋更新/停止
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(dp(8), dp(6), dp(4), dp(6))
+        urlBox = EditText(this)
+        urlBox.background = roundedBg(Ui.FIELD, 20)
+        urlBox.setTextColor(Ui.TEXT)
+        urlBox.setHintTextColor(Ui.SUB)
+        urlBox.hint = "検索または URL を入力"
+        urlBox.textSize = 14f
+        urlBox.setSingleLine(true)
+        urlBox.setSelectAllOnFocus(true)
+        urlBox.setPadding(dp(16), dp(8), dp(16), dp(8))
+        urlBox.imeOptions = EditorInfo.IME_ACTION_GO
+        urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        urlBox.setOnEditorActionListener { v, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                loadFromBox(v.text.toString())
+                v.clearFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                true
+            } else false
+        }
+        top.addView(urlBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        reloadBtn = flatButton("更新") {
+            val t = currentTab()
+            val wv = t?.webView
+            if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else wv.reload() }
+        }
+        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressBar.max = 100
+        progressBar.visibility = View.INVISIBLE
+        column.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+
+        content = FrameLayout(this)
+        content.setBackgroundColor(Color.WHITE)
+        column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 下のバー
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        backBtn = flatButton("戻る") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
+        fwdBtn = flatButton("進む") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }
+        val homeBtn = flatButton("ホーム") { loadUrl(Prefs.homepage) }
+        tabsBtn = flatButton("タブ 1") { showTabsDialog() }
+        val menuBtn = flatButton("メニュー") { showMenu() }
+        for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        rootFrame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fullscreenHost = FrameLayout(this)
+        fullscreenHost.setBackgroundColor(Color.BLACK)
+        fullscreenHost.visibility = View.GONE
+        rootFrame.addView(fullscreenHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(rootFrame)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            column.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+    }
+
+    // ------------------------------------------------------------------ タブ
+    private fun openNewTab(url: String, select: Boolean = true) {
+        val t = BrowserTab(nextId++, url)
+        tabs.add(t)
+        if (select) selectTab(tabs.size - 1) else updateBar()
+    }
+
+    private fun selectTab(i: Int) {
+        cur = i
+        val t = tabs[i]
+        ensureWebView(t)
+        content.removeAllViews()
+        val wv = t.webView!!
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        content.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        updateBar()
+    }
+
+    private fun closeTab(i: Int) {
+        val t = tabs.removeAt(i)
+        t.webView?.let { content.removeView(it); it.destroy() }
+        t.webView = null
+        if (tabs.isEmpty()) { cur = -1; openNewTab(Prefs.homepage); return }
+        val wasCurrent = i == cur
+        if (i < cur) cur--
+        if (wasCurrent) selectTab(minOf(i, tabs.size - 1)) else updateBar()
+    }
+
+    private fun ensureWebView(t: BrowserTab) {
+        if (t.webView != null) return
+        val wv = createWebView(t)
+        t.webView = wv
+        wv.loadUrl(t.url)
+    }
+
+    private fun updateBar() {
+        tabsBtn.text = "タブ ${tabs.size}"
+        val t = currentTab() ?: return
+        val wv = t.webView
+        if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
+        reloadBtn.text = if (t.progress < 100) "停止" else "更新"
+        progressBar.progress = t.progress
+        progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
+        backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
+        fwdBtn.alpha = if (wv != null && wv.canGoForward()) 1f else 0.4f
+    }
+
+    private fun loadUrl(url: String) {
+        val t = currentTab() ?: return
+        ensureWebView(t)
+        t.url = url
+        t.webView?.loadUrl(url)
+    }
+
+    private fun toUrl(input: String): String {
+        val t = input.trim()
+        if (t.isEmpty()) return Prefs.homepage
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*://.*").matches(t)) return t
+        if (t == "about:blank") return t
+        if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?(/.*)?").matches(t)) return "http://$t"
+        if (!t.contains(' ') && (t.contains('.') || t.startsWith("localhost")) && !t.endsWith(".")) return "https://$t"
+        return Prefs.searchUrl(t)
+    }
+
+    private fun loadFromBox(text: String) { loadUrl(toUrl(text)) }
+
+    // ------------------------------------------------------------------ WebView
+    private fun defaultUaString(): String {
+        if (defaultUa.isEmpty()) defaultUa = WebSettings.getDefaultUserAgent(this)
+        return defaultUa
+    }
+
+    private fun mobileUa(): String = defaultUaString().replace("; wv", "").replace(" Version/4.0", "")
+
+    /** この端末の WebView(Chromium)のバージョン。PC 用の UA・Client Hints・JS のすべてで同じ値を使い、食い違いを無くす */
+    private fun chromeFullVersion(): String =
+        Regex("Chrome/([0-9.]+)").find(defaultUaString())?.groupValues?.get(1) ?: "131.0.0.0"
+
+    private fun desktopUa(): String =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + chromeFullVersion() + " Safari/537.36"
+
+    /** UA 文字列と、HTTP ヘッダの Client Hints(Sec-CH-UA-Platform など)の両方を、タブの PC/スマホ設定に合わせる */
+    private fun applyUa(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.settings.userAgentString = if (t.desktop) desktopUa() else mobileUa()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            try {
+                val md = if (t.desktop) {
+                    val full = chromeFullVersion()
+                    val major = full.substringBefore('.')
+                    fun brand(b: String, major: String, full: String) =
+                        UserAgentMetadata.BrandVersion.Builder().setBrand(b).setMajorVersion(major).setFullVersion(full).build()
+                    UserAgentMetadata.Builder()
+                        .setBrandVersionList(listOf(
+                            brand("Chromium", major, full),
+                            brand("Google Chrome", major, full),
+                            brand("Not_A Brand", "24", "24.0.0.0")
+                        ))
+                        .setFullVersion(full)
+                        .setPlatform("Windows")
+                        .setPlatformVersion("15.0.0")
+                        .setMobile(false)
+                        .setModel("")
+                        .setArchitecture("x86")
+                        .setBitness(64)
+                        .setWow64(false)
+                        .build()
+                } else {
+                    UserAgentMetadata.Builder().build()   // 標準に戻す
+                }
+                WebSettingsCompat.setUserAgentMetadata(wv.settings, md)
+            } catch (_: Exception) { }
+        }
+    }
+
+    /**
+     * アプリの名前を伝えるヘッダ(X-Requested-With)を送らないようにする。
+     * WebView は、何も指定しないと、すべてのサイトにこのアプリの名前を伝える。サイト側はこれで「アプリ内ブラウザ」と判断し、
+     * Spotify の「アプリをインストール」案内や、ログインの拒否などに使うことがある。
+     */
+    private fun applyRequestedWith(wv: WebView?) {
+        if (wv == null) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) return
+        try {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, if (Prefs.hideRequestedWith) emptySet() else setOf("*"))
+        } catch (_: Exception) { }
+    }
+
+    /** PC モードのときに、ページの読み込み前に差し込む JavaScript(navigator の偽装と、画面幅 1280px の指定) */
+    private fun desktopJs(): String {
+        val full = chromeFullVersion()
+        return DESKTOP_JS.replace("@@FULL@@", full).replace("@@MAJOR@@", full.substringBefore('.'))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun createWebView(t: BrowserTab): WebView {
+        val wv = WebView(this)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        t.webView = wv
+        applyUa(t)
+        applyRequestedWith(wv)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
+        wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
+        wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
+        wv.webViewClient = BrowserClient(t)
+        wv.webChromeClient = BrowserChrome(t)
+        wv.setDownloadListener { url, ua, cd, mime, _ ->
+            if (url.substringBefore('?').lowercase().endsWith(".user.js")) UserScriptUi.installFromUrl(this, url)
+            else enqueueDownload(url, ua, cd, mime)
+        }
+        wv.setOnLongClickListener { onLongPress(wv) }
+        installScripts(t, wv)
+        return wv
+    }
+
+    private fun installScripts(t: BrowserTab, wv: WebView) {
+        for (h in t.handles) { try { h.remove() } catch (_: Exception) { } }
+        t.handles.clear()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        try {
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
+        } catch (_: Exception) { }
+        try {
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
+        } catch (_: Exception) { }
+        if (t.desktop) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
+        }
+        if (Prefs.youtubeMode != 0) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.js(Prefs.youtubeMode, YoutubeRules.json), YoutubeAds.ORIGINS)) } catch (_: Exception) { }
+        }
+        for (s in UserScripts.all()) {
+            if (!s.enabled) continue
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
+        tabs.forEach { applyRequestedWith(it.webView) }   // 設定の変更を反映
+        if (Prefs.youtubeMode in 5..7) YtNative.warmup()   // 再生開始を早くする準備
+        for (t in tabs) {
+            val wv = t.webView ?: continue
+            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
+            installScripts(t, wv)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+        Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
+    }
+
+    override fun onDestroy() {
+        for (t in tabs) { t.webView?.destroy(); t.webView = null }
+        super.onDestroy()
+    }
+
+    private fun guessType(r: WebResourceRequest): Int {
+        val path = (r.url.path ?: "").lowercase()
+        val accept = r.requestHeaders["Accept"] ?: ""
+        return when {
+            path.endsWith(".js") || path.endsWith(".mjs") -> FilterEngine.T_SCRIPT
+            path.endsWith(".css") -> FilterEngine.T_STYLE
+            path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".gif") ||
+                path.endsWith(".webp") || path.endsWith(".svg") || path.endsWith(".ico") || path.endsWith(".avif") ||
+                accept.startsWith("image/") -> FilterEngine.T_IMAGE
+            path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mp3") || path.endsWith(".m3u8") ||
+                path.endsWith(".ts") || path.endsWith(".m4s") -> FilterEngine.T_MEDIA
+            path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") || path.endsWith(".otf") -> FilterEngine.T_FONT
+            accept.contains("text/html") -> FilterEngine.T_SUBDOC
+            else -> FilterEngine.T_SCRIPT or FilterEngine.T_XHR or FilterEngine.T_OTHER
+        }
+    }
+
+    private inner class BrowserClient(val tab: BrowserTab) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // 診断用: Spotify の再生に関わりそうな通信(接続の登録・再生の命令・DRM のライセンスなど)の宛先を覚えておく
+            val h0 = request.url.host ?: ""
+            if (!request.isForMainFrame && (h0.endsWith("spotify.com") || h0.endsWith("scdn.co") || h0.endsWith("spotifycdn.com") || h0.endsWith("akamaized.net")) && tab.consoleLog.size < 200) {
+                val path0 = request.url.path ?: ""
+                if (listOf("connect-state", "track-playback", "widevine", "license", "playback", "command", "audio", "melody", "gabo", "token", "metadata", "storage-resolve", "apresolve", "dealer", "manifest", "keymaster").any { path0.contains(it) }) {
+                    tab.consoleLog.add("R " + request.method + " " + h0 + path0.take(90))
+                }
+            }
+            if (!Prefs.adBlock || request.isForMainFrame) return null
+            val scheme = request.url.scheme
+            if (scheme != "http" && scheme != "https") return null
+            val host = tab.pageHost
+            if (Prefs.isSiteAllowed(host)) return null
+            // YouTube では、通常の広告ブロック(通信の遮断)は使わず、広告の処理を専用のスクリプトに任せる。
+            // 両方を重ねると、YouTube が広告の通信の失敗を検知して再生開始が遅れる
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return null
+            if (AdBlocker.shouldBlock(request.url.toString(), host, guessType(request))) {
+                tab.blocked.incrementAndGet()
+                if (tab.blockedLog.size < 300) tab.blockedLog.add(request.url.toString())
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            return null
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val u = request.url
+            val scheme = u.scheme?.lowercase() ?: return true
+            if (scheme == "tel" || scheme == "mailto" || scheme == "sms") {
+                try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) { }
+                return true
+            }
+            if (scheme != "http" && scheme != "https") return true   // アプリ起動・ストア誘導(intent: market: など)は開かない
+            if (!request.isForMainFrame) return false
+            val s = u.toString()
+            if (request.hasGesture() && s.substringBefore('?').substringBefore('#').lowercase().endsWith(".user.js")) {
+                UserScriptUi.installFromUrl(this@MainActivity, s)
+                return true
+            }
+            var out = s
+            if (Prefs.deAmp) out = Tracking.deAmpUrl(out)
+            if (Prefs.trackingRemoval) out = Tracking.clean(out)
+            if (out != s) {
+                view.loadUrl(out)
+                return true
+            }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            tab.progress = 0
+            if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
+            tab.blocked.set(0)
+            tab.blockedLog.clear()
+            tab.consoleLog.clear()
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
+                if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(tab.pageHost)) view.evaluateJavascript(YoutubeAds.js(Prefs.youtubeMode, YoutubeRules.json), null)
+                for (s in UserScripts.all()) if (s.enabled) view.evaluateJavascript(UserScripts.wrapper(s), null)
+            }
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            applyCosmetic(view, tab)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            tab.progress = 100
+            if (url != null) tab.url = url
+            applyCosmetic(view, tab)
+            if (Prefs.deAmp) view.evaluateJavascript(DEAMP_JS, null)
+            if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) Prefs.addHistory(tab.title, url)
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (url != null) tab.url = url
+            if (isCurrent(tab)) updateBar()
+        }
+
+        /** 読み込みに失敗した通信(名前解決・接続の失敗など)と、HTTP の失敗(400番台以上)を、診断用に覚えておく */
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            if (tab.consoleLog.size < 200) tab.consoleLog.add("H " + errorResponse.statusCode + " " + request.method + " " + request.url.toString().take(160))
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) {
+                if (tab.consoleLog.size < 200) tab.consoleLog.add("N " + error.description + " " + request.method + " " + request.url.toString().take(160))
+                return
+            }
+            val failing = request.url.toString()
+            val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                "<body style='font-family:sans-serif;padding:24px;color:#333'><h3>ページを開けませんでした</h3>" +
+                "<p style='word-break:break-all'>" + android.text.TextUtils.htmlEncode(failing) + "</p>" +
+                "<p>" + android.text.TextUtils.htmlEncode(error.description.toString()) + "</p></body></html>"
+            view.loadDataWithBaseURL(failing, html, "text/html", "UTF-8", failing)
+        }
+    }
+
+    private fun applyCosmetic(view: WebView, tab: BrowserTab) {
+        if (!Prefs.adBlock || Prefs.isSiteAllowed(tab.pageHost)) return
+        val host = tab.pageHost ?: return
+        if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return   // YouTube は専用の CSS を使う(大量のセレクタで画面が重くなるのを避ける)
+        val js = AdBlocker.cosmeticJs(host) ?: return
+        view.evaluateJavascript(js, null)
+    }
+
+    private inner class BrowserChrome(val tab: BrowserTab) : WebChromeClient() {
+        /** ページのコンソールに出たエラーと警告を覚えておく(「ページの診断」で見られる) */
+        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                if (tab.consoleLog.size < 200) {
+                    val src = (m.sourceId() ?: "").substringAfterLast('/').take(40)
+                    tab.consoleLog.add((if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) "E " else "W ") + m.message().take(300) + (if (src.isNotEmpty()) " [" + src + ":" + m.lineNumber() + "]" else ""))
+                }
+            } else if (tab.consoleLog.size < 200) {
+                // 再生・DRM に関係しそうな、通常のログも少し残す
+                val low = m.message().lowercase()
+                if (listOf("drm", "widevine", "license", "mediakey", "encrypted", "playback", "autoplay", "notallowed", "play()").any { low.contains(it) }) {
+                    tab.consoleLog.add("I " + m.message().take(300))
+                }
+            }
+            return false
+        }
+
+        /** 動画の読み込み中に出る、灰色の背景に黒い再生マークの画像を、真っ黒な画像に置き換える */
+        override fun getDefaultVideoPoster(): Bitmap? {
+            val b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.BLACK)
+            return b
+        }
+
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            tab.progress = newProgress
+            if (isCurrent(tab)) updateBar()
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title ?: "" }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            // DRM(Widevine)の再生に必要な権限だけ、https のサイトに許可する。カメラ・マイクなどは許可しない
+            val ok = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (ok.isNotEmpty() && request.origin?.scheme == "https") request.grant(ok.toTypedArray()) else request.deny()
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+            callback?.invoke(origin, false, false)
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (customView != null) { callback.onCustomViewHidden(); return }
+            customView = view
+            customCallback = callback
+            fullscreenHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            fullscreenHost.visibility = View.VISIBLE
+            WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        }
+
+        override fun onHideCustomView() { hideCustomView() }
+
+        override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = filePathCallback
+            return try {
+                fileLauncher.launch(params.createIntent())
+                true
+            } catch (_: Exception) {
+                fileCallback = null
+                false
+            }
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+            if (!isUserGesture) return false
+            val nt = BrowserTab(nextId++, "about:blank")
+            nt.webView = createWebView(nt)
+            tabs.add(nt)
+            selectTab(tabs.size - 1)
+            val transport = resultMsg.obj as WebView.WebViewTransport
+            transport.webView = nt.webView
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView) {
+            val i = tabs.indexOfFirst { it.webView === window }
+            if (i >= 0) closeTab(i)
+        }
+
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            AlertDialog.Builder(this@MainActivity).setMessage(message)
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            AlertDialog.Builder(this@MainActivity).setMessage(message)
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setNegativeButton("キャンセル") { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
+            val et = EditText(this@MainActivity)
+            et.setText(defaultValue ?: "")
+            AlertDialog.Builder(this@MainActivity).setMessage(message).setView(et)
+                .setPositiveButton("OK") { _, _ -> result.confirm(et.text.toString()) }
+                .setNegativeButton("キャンセル") { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }.show()
+            return true
+        }
+    }
+
+    private fun hideCustomView() {
+        val v = customView ?: return
+        fullscreenHost.removeView(v)
+        fullscreenHost.visibility = View.GONE
+        customView = null
+        customCallback?.onCustomViewHidden()
+        customCallback = null
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun handleBack() {
+        if (customView != null) { hideCustomView(); return }
+        val wv = currentTab()?.webView
+        if (wv != null && wv.canGoBack()) { wv.goBack(); return }
+        if (tabs.size > 1) { closeTab(cur); return }
+        finish()
+    }
+
+    // ------------------------------------------------------------------ ダウンロード・長押し
+    private fun enqueueDownload(url: String, ua: String?, cd: String?, mime: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) { toast("このリンクは保存できません"); return }
+        try {
+            val name = URLUtil.guessFileName(url, cd, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+            req.setTitle(name)
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            req.addRequestHeader("User-Agent", ua ?: mobileUa())
+            currentTab()?.url?.let { req.addRequestHeader("Referer", it) }
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            toast("ダウンロードを開始: $name")
+        } catch (e: Exception) {
+            toast("ダウンロードできませんでした: " + (e.message ?: ""))
+        }
+    }
+
+    private fun onLongPress(wv: WebView): Boolean {
+        val r = wv.hitTestResult
+        val extra = r.extra ?: return false
+        when (r.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> { showLinkMenu(extra, null); return true }
+            WebView.HitTestResult.IMAGE_TYPE -> { showLinkMenu(null, extra); return true }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val h = Handler(Looper.getMainLooper()) { m ->
+                    showLinkMenu(m.data?.getString("url"), extra)
+                    true
+                }
+                wv.requestFocusNodeHref(h.obtainMessage())
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun showLinkMenu(link: String?, image: String?) {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (link != null) {
+            items.add("新しいタブで開く" to { openNewTab(link) })
+            items.add("リンクをコピー" to { copyText(link) })
+            items.add("リンクを共有" to { shareText(link) })
+        }
+        if (image != null) {
+            items.add("画像を保存" to { enqueueDownload(image, null, null, null) })
+            items.add("画像を新しいタブで開く" to { openNewTab(image) })
+        }
+        if (items.isEmpty()) return
+        AlertDialog.Builder(this).setTitle(link ?: image)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun copyText(s: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("url", s))
+        toast("コピーしました")
+    }
+
+    private fun shareText(s: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s)
+        startActivity(Intent.createChooser(i, "共有"))
+    }
+
+    // ------------------------------------------------------------------ ダイアログ
+    private fun showTabsDialog() {
+        val labels = tabs.mapIndexed { i, t ->
+            val name = t.title.ifEmpty { t.url }
+            (if (i == cur) "● " else "   ") + name
+        }.toTypedArray()
+        val d = AlertDialog.Builder(this).setTitle("タブ(長押しで閉じる)")
+            .setItems(labels) { _, i -> selectTab(i) }
+            .setPositiveButton("新しいタブ") { _, _ -> openNewTab(Prefs.homepage) }
+            .setNegativeButton("閉じる", null).create()
+        d.show()
+        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            d.dismiss()
+            closeTab(pos)
+            true
+        }
+    }
+
+    private fun showMenu() {
+        val t = currentTab() ?: return
+        val url = t.webView?.url ?: t.url
+        val host = t.pageHost
+        val web = url.startsWith("http://") || url.startsWith("https://")
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
+        if (web) {
+            val marked = Prefs.isBookmarked(url)
+            items.add((if (marked) "ブックマークを削除" else "ブックマークに追加") to {
+                if (marked) Prefs.removeBookmark(url) else Prefs.addBookmark(t.title, url)
+                toast(if (marked) "削除しました" else "追加しました")
+            })
+        }
+        items.add("ブックマーク" to { showBookmarks() })
+        items.add("履歴" to { showHistory() })
+        items.add("ダウンロード" to {
+            try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
+        })
+        items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
+            t.desktop = !t.desktop
+            applyUa(t)
+            t.webView?.let { installScripts(t, it); it.reload() }
+        })
+        if (web && host != null) {
+            val allowed = Prefs.isSiteAllowed(host)
+            val label = if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) "YouTube は専用の広告対策を使用中(通常の広告ブロックは停止)"
+            else if (!Prefs.adBlock) "広告ブロックは設定でオフです"
+            else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
+            else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
+            items.add(label to {
+                if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
+            })
+            items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
+            items.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
+            if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
+            items.add("共有" to { shareText(url) })
+            items.add("リンクをコピー" to { copyText(url) })
+        }
+        items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
+        items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
+        AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    /** メニューから: いま開いている YouTube の動画を、内蔵プレイヤーで再生する */
+    private fun playNative(t: BrowserTab, url: String) {
+        val id = YtNative.idFromUrl(url) ?: return
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(function(){var v=document.querySelector('video.html5-main-video')||document.querySelector('video');return v?Math.floor(v.currentTime||0):0})()") { r ->
+            val sec = r?.trim()?.toIntOrNull() ?: 0
+            if (!YtNative.launch(this, wv, id, try { android.net.Uri.parse(url).getQueryParameter("list") } catch (_: Exception) { null }, sec)) toast("ネイティブ再生を準備中、または再生中です")
+        }
+    }
+
+    private fun showYtLog(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(window.__narraYtLog||['(ログがありません: YouTube のページを開き直してください)']).join('\\n')") { r ->
+            val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (_: Exception) { r ?: "" }
+            val shown = if (text.length > 6000) "…\n" + text.takeLast(6000) else text
+            AlertDialog.Builder(this).setTitle("YouTube の診断ログ")
+                .setMessage(shown.ifEmpty { "(空)" })
+                .setPositiveButton("閉じる", null)
+                .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+        }
+    }
+
+    /** ページから見える UA・端末情報・DRM(Widevine)の対応状況と、コンソールのエラーを表示する */
+    private fun diagnosePage(t: BrowserTab) {
+        val wv = t.webView ?: return
+        val js = "(function(){var r={};r.ua=navigator.userAgent;r.platform=navigator.platform;r.touch=navigator.maxTouchPoints;" +
+            "try{var u=navigator.userAgentData;r.uad=u?(u.platform+' mobile='+u.mobile+' brands='+u.brands.map(function(b){return b.brand+'/'+b.version}).join(',')):'なし';}catch(e){r.uad='取得失敗';}" +
+            "r.screen=screen.width+'x'+screen.height+' inner='+innerWidth+'x'+innerHeight+' dpr='+devicePixelRatio;r.eme='確認中';window.__narraDiag=r;" +
+            "try{r.vis=document.visibilityState+' focus='+document.hasFocus();r.ms=(navigator.mediaSession?navigator.mediaSession.playbackState:'なし');" +
+            "r.media=Array.prototype.map.call(document.querySelectorAll('audio,video'),function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' muted='+e.muted+' vol='+e.volume+' err='+(e.error?(e.error.code+':'+(e.error.message||'')):'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
+            "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
+            "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
+            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.emestrict='確認中';" +
+            "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
+            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可';}).catch(function(e){r.emestrict='厳格条件は不可: '+e;});}catch(e){r.emestrict='厳格条件は不可: '+e;}" +
+            "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
+            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
+            "r.net='確認中';(function(){var hs=['apresolve.spotify.com','dealer.spotify.com','gae2-dealer.spotify.com','gae2-spclient.spotify.com'],out=[],left=hs.length;" +
+            "hs.forEach(function(h){var t0=Date.now(),done=false,c=window.AbortController?new AbortController():null;" +
+            "var fin=function(m){if(done)return;done=true;out.push(h+'='+m+'('+(Date.now()-t0)+'ms)');if(--left===0)r.net=out.join(' ');};" +
+            "setTimeout(function(){if(c)c.abort();fin('時間切れ');},4000);" +
+            "try{fetch('https://'+h+'/',{mode:'no-cors',cache:'no-store',signal:c?c.signal:undefined}).then(function(){fin('到達')}).catch(function(e){fin('失敗')});}catch(e){fin('失敗')}});})();" +
+            "return 'ok';})()"
+        wv.evaluateJavascript(js, null)
+        toast("診断しています(5秒ほどかかります)…")
+        Handler(Looper.getMainLooper()).postDelayed({
+            wv.evaluateJavascript("JSON.stringify(window.__narraDiag||{})") { raw ->
+                var info = ""
+                try {
+                    val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
+                    val o = org.json.JSONObject(str)
+                    info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
+                        "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
+                        "\n音声・動画の要素:\n" + o.optString("media", "なし") +
+                        "\n追跡中のメディア要素(DOM外含む):\n" + o.optString("tracked", "なし")
+                } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
+                val raw0 = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
+                // 同じ内容は「×回数」にまとめ、重要なもの(E/N/H)→警告(W)→情報(I)→Spotify の通信(R)の順に並べる
+                val counts = LinkedHashMap<String, Int>()
+                for (l in raw0) counts[l] = (counts[l] ?: 0) + 1
+                val order = listOf("E ", "N ", "H ", "W ", "I ", "R ")
+                val con = counts.entries.sortedBy { e -> order.indexOfFirst { e.key.startsWith(it) }.let { if (it < 0) 9 else it } }
+                    .map { e -> (if (e.value > 1) e.key.take(170) + " ×" + e.value else e.key.take(170)) }
+                val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
+                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・まとめて最大60件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー R=Spotifyの再生関係の通信) ---\n" +
+                    (if (con.isEmpty()) "なし" else con.take(60).joinToString("\n")) +
+                    "\n\n--- ブロックした通信(最大30件) ---\n" + synchronized(t.blockedLog) { if (t.blockedLog.isEmpty()) "なし" else t.blockedLog.take(30).joinToString("\n") { it.take(160) } }
+                AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
+                    .setPositiveButton("閉じる", null)
+                    .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+            }
+        }, 4800)
+    }
+
+    private fun showBlockedLog(t: BrowserTab) {
+        val list = synchronized(t.blockedLog) { ArrayList(t.blockedLog) }
+        val text = if (list.isEmpty()) "このページでブロックした通信はありません" else list.joinToString("\n")
+        AlertDialog.Builder(this).setTitle("ブロックした通信 ${list.size} 件")
+            .setMessage(text.take(6000))
+            .setPositiveButton("閉じる", null)
+            .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+    }
+
+    private fun showBookmarks() {
+        val list = Prefs.bookmarks()
+        if (list.isEmpty()) { toast("ブックマークはまだありません"); return }
+        val d = AlertDialog.Builder(this).setTitle("ブックマーク(長押しで削除)")
+            .setItems(list.map { it.title }.toTypedArray()) { _, i -> loadUrl(list[i].url) }
+            .setNegativeButton("閉じる", null).create()
+        d.show()
+        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            d.dismiss()
+            AlertDialog.Builder(this).setMessage("「" + list[pos].title + "」を削除しますか?")
+                .setPositiveButton("削除") { _, _ -> Prefs.removeBookmark(list[pos].url) }
+                .setNegativeButton("キャンセル", null).show()
+            true
+        }
+    }
+
+    private fun showHistory() {
+        val list = Prefs.history()
+        if (list.isEmpty()) { toast("履歴はまだありません"); return }
+        AlertDialog.Builder(this).setTitle("履歴")
+            .setItems(list.take(200).map { it.title }.toTypedArray()) { _, i -> loadUrl(list[i].url) }
+            .setPositiveButton("履歴を消去") { _, _ -> Prefs.clearHistory(); toast("消去しました") }
+            .setNegativeButton("閉じる", null).show()
+    }
+
+    companion object {
+        /** Spotify のデスクトップ版プレーヤーが要求する EME(Widevine)設定を、WebView が受け付けられる形に落として再試行する互換シム */
+        private val SPOTIFY_ORIGINS = setOf("https://open.spotify.com")
+
+        private const val SPOTIFY_EME_JS = """
+(function(){
+  try{
+    window.__narraEmeLog = window.__narraEmeLog || [];
+    window.__narraMediaEls = window.__narraMediaEls || [];
+    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>160) window.__narraEmeLog.shift(); }catch(e){} }
+    function shortUrl(u){ try{ var x=new URL(u, location.href); return x.host+x.pathname; }catch(e){ return String(u||'').split('?')[0].slice(0,100); } }
+    function errName(e){ try{ return (e&&e.name?e.name+': ':'')+String(e&&e.message?e.message:e).slice(0,120); }catch(x){ return '不明'; } }
+    log('v5記録開始');
+
+    // ---- requestMediaKeySystemAccess: v4の緩和ラダーを維持 ----
+    var orig = navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator);
+    if(orig){
+      function caps(list){
+        if(!list) return list;
+        return list.map(function(x){
+          var y={}; for(var k in x) y[k]=x[k];
+          if(y.robustness && y.robustness.indexOf('HW_SECURE')===0) y.robustness='SW_SECURE_DECODE';
+          return y;
+        });
+      }
+      function downgrade(cfg){
+        var c={}; for(var k in cfg) c[k]=cfg[k];
+        if(c.persistentState==='required') c.persistentState='optional';
+        if(c.distinctiveIdentifier==='required') c.distinctiveIdentifier='optional';
+        if(c.sessionTypes){
+          var st=[], seen={};
+          c.sessionTypes.forEach(function(t){ var u=(t==='persistent-license')?'temporary':t; if(!seen[u]){seen[u]=1; st.push(u);} });
+          c.sessionTypes=st;
+        }
+        c.audioCapabilities=caps(c.audioCapabilities);
+        c.videoCapabilities=caps(c.videoCapabilities);
+        return c;
+      }
+      navigator.requestMediaKeySystemAccess=function(ks,configs){
+        if(ks.indexOf('widevine')<0) return orig(ks,configs);
+        return orig(ks,configs).then(function(a){ log('EME成功(そのまま)'); return a; }).catch(function(e){
+          log('EME拒否(そのまま): '+errName(e));
+          var dg=configs.map(downgrade);
+          return orig(ks,dg).then(function(a){ log('EME成功(条件を落として)'); return a; }).catch(function(e2){
+            log('EME拒否(条件を落としても): '+errName(e2));
+            var minimal=dg.map(function(c){
+              return {initDataTypes:c.initDataTypes||['cenc'],sessionTypes:['temporary'],audioCapabilities:(c.audioCapabilities&&c.audioCapabilities.length)?c.audioCapabilities:[{contentType:'audio/mp4;codecs="mp4a.40.2"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'};
+            });
+            return orig(ks,minimal).then(function(a){ log('EME成功(最小構成)'); return a; }).catch(function(e3){ log('EME拒否(最小構成でも): '+errName(e3)); throw e3; });
+          });
+        });
+      };
+    }
+
+    // ---- createMediaKeys / 採用された設定の記録 ----
+    if(window.MediaKeySystemAccess && MediaKeySystemAccess.prototype && MediaKeySystemAccess.prototype.createMediaKeys){
+      var ocmk = MediaKeySystemAccess.prototype.createMediaKeys;
+      MediaKeySystemAccess.prototype.createMediaKeys = function(){
+        var self=this;
+        var r = ocmk.call(this);
+        if(r && r.then){
+          r.then(function(){
+            try{
+              var c = self.getConfiguration ? self.getConfiguration() : null;
+              if(c){
+                var ac=(c.audioCapabilities||[]).map(function(x){ return (x.robustness||'-')+(x.encryptionScheme?('/'+x.encryptionScheme):''); }).join(',');
+                log('createMediaKeys成功 設定: st='+(c.sessionTypes||[]).join(',')+' idt='+(c.initDataTypes||[]).join(',')+' ac='+ac);
+              } else log('createMediaKeys成功');
+            }catch(e){ log('createMediaKeys成功'); }
+          }).catch(function(e){ log('createMediaKeys拒否: '+errName(e)); });
+        }
+        return r;
+      };
+    }
+
+    // ---- getStatusForPolicy(HDCP確認): 使えない場合はHDCP要求なしで再試行 ----
+    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.getStatusForPolicy){
+      var ogsp = MediaKeys.prototype.getStatusForPolicy;
+      MediaKeys.prototype.getStatusForPolicy = function(policy){
+        var self=this;
+        var hdcp = (policy && policy.minHdcpVersion) || '';
+        var r;
+        try{ r = ogsp.call(this, policy); }catch(e){ log('getStatusForPolicy例外: '+errName(e)); throw e; }
+        if(r && r.then){
+          return r.then(function(st){
+            log('getStatusForPolicy(hdcp='+hdcp+')='+st);
+            if(st==='usable' || !hdcp) return st;
+            return ogsp.call(self, {minHdcpVersion:''}).then(function(st2){
+              log('getStatusForPolicy再試行(hdcpなし)='+st2);
+              return st2;
+            }).catch(function(){ return st; });
+          }).catch(function(e){
+            log('getStatusForPolicy拒否(hdcp='+hdcp+'): '+errName(e));
+            if(!hdcp) throw e;
+            return ogsp.call(self, {minHdcpVersion:''}).then(function(st2){
+              log('getStatusForPolicy再試行(hdcpなし)='+st2);
+              return st2;
+            });
+          });
+        }
+        return r;
+      };
+    }
+
+    // ---- setServerCertificate の記録 ----
+    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.setServerCertificate){
+      var ossc = MediaKeys.prototype.setServerCertificate;
+      MediaKeys.prototype.setServerCertificate = function(cert){
+        var r = ossc.call(this, cert);
+        if(r && r.then){ r.then(function(ok){ log('setServerCertificate結果='+ok); }).catch(function(e){ log('setServerCertificate拒否: '+errName(e)); }); }
+        else log('setServerCertificate呼び出し');
+        return r;
+      };
+    }
+
+    // ---- セッションの記録(v4維持+initData情報) ----
+    function instrumentSession(s){
+      try{
+        s.addEventListener('message', function(ev){ log('ライセンス要求生成: '+ev.messageType+' ('+(ev.message?ev.message.byteLength:0)+' bytes) sid='+(s.sessionId||'-')); });
+        s.addEventListener('keystatuseschange', function(){ try{ var ks=[]; s.keyStatuses.forEach(function(v,k){ ks.push(v); }); log('鍵状態: '+ks.join(',')); }catch(e){} });
+        var ogr = s.generateRequest.bind(s);
+        s.generateRequest = function(t, d){ log('generateRequest: '+t+' ('+(d?d.byteLength:0)+' bytes)'); var r=ogr(t,d); if(r&&r.then){ r.then(function(){ log('generateRequest 成功'); }).catch(function(e){ log('generateRequest 拒否: '+errName(e)); }); } return r; };
+        var oup = s.update.bind(s);
+        s.update = function(d){ log('ライセンス応答を適用 ('+(d?d.byteLength:0)+' bytes)'); var r=oup(d); if(r&&r.then){ r.then(function(){ log('ライセンス適用 成功'); }).catch(function(e){ log('ライセンス適用 拒否: '+errName(e)); }); } return r; };
+      }catch(e){}
+      return s;
+    }
+    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.createSession){
+      var ocs = MediaKeys.prototype.createSession;
+      MediaKeys.prototype.createSession = function(sessionType){
+        var st = sessionType || 'temporary';
+        try{
+          var s = ocs.call(this, st);
+          log('セッション作成成功: '+st);
+          return instrumentSession(s);
+        }catch(e){
+          log('セッション作成拒否('+st+'): '+errName(e));
+          if(st!=='temporary'){
+            var s2 = ocs.call(this, 'temporary');
+            log('セッション作成成功(temporaryに落として)');
+            return instrumentSession(s2);
+          }
+          throw e;
+        }
+      };
+    }
+
+    // ---- setMediaKeys の記録(v4維持) ----
+    if(window.HTMLMediaElement && HTMLMediaElement.prototype && HTMLMediaElement.prototype.setMediaKeys){
+      var osmk = HTMLMediaElement.prototype.setMediaKeys;
+      HTMLMediaElement.prototype.setMediaKeys = function(mk){
+        log('setMediaKeys 呼び出し');
+        var r = osmk.call(this, mk);
+        if(r && r.then){ r.then(function(){ log('setMediaKeys 成功'); }).catch(function(e){ log('setMediaKeys 拒否: '+errName(e)); }); }
+        return r;
+      };
+    }
+
+    // ---- メディア要素の追跡: DOM外の要素(new Audio等)も捕まえる ----
+    function trackMedia(el){
+      try{
+        if(!el || el.__narraTracked) return el;
+        el.__narraTracked = true;
+        window.__narraMediaEls.push(el);
+        log('メディア要素作成: '+el.tagName);
+        ['encrypted','waitingforkey','error','play','playing','pause','waiting','stalled','canplay','canplaythrough','loadedmetadata','emptied','loadstart'].forEach(function(t){
+          el.addEventListener(t, function(ev){
+            var extra='';
+            if(t==='encrypted'){ extra=' initDataType='+(ev.initDataType||'-')+' ('+(ev.initData?ev.initData.byteLength:0)+' bytes)'; }
+            if(t==='error'){ extra=' err='+(el.error?el.error.code+':'+(el.error.message||''):'-'); }
+            log('メディア事象 '+t+' ready='+el.readyState+' net='+el.networkState+extra);
+          });
+        });
+      }catch(e){}
+      return el;
+    }
+    try{
+      var oce = document.createElement.bind(document);
+      document.createElement = function(tag){
+        var el = oce.apply(document, arguments);
+        var tg = String(tag||'').toLowerCase();
+        if(tg==='audio' || tg==='video') trackMedia(el);
+        return el;
+      };
+    }catch(e){}
+    try{
+      if(window.Audio){
+        var OAudio = window.Audio;
+        window.Audio = function(src){ var el = src ? new OAudio(src) : new OAudio(); return trackMedia(el); };
+        window.Audio.prototype = OAudio.prototype;
+      }
+    }catch(e){}
+    if(window.HTMLMediaElement && HTMLMediaElement.prototype){
+      var oplay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function(){
+        trackMedia(this);
+        log('play()呼び出し ready='+this.readyState);
+        var r = oplay.call(this);
+        if(r && r.then){ r.then(function(){ log('play()成功'); }).catch(function(e){ log('play()拒否: '+errName(e)); }); }
+        return r;
+      };
+      var oload = HTMLMediaElement.prototype.load;
+      HTMLMediaElement.prototype.load = function(){ trackMedia(this); log('load()呼び出し'); return oload.call(this); };
+    }
+
+    // ---- MediaSource / SourceBuffer の記録 ----
+    try{
+      if(window.MediaSource){
+        var OMS = window.MediaSource;
+        var omsSupported = OMS.isTypeSupported && OMS.isTypeSupported.bind(OMS);
+        if(omsSupported){
+          var seenFalse = {};
+          OMS.isTypeSupported = function(t){
+            var ok = omsSupported(t);
+            if(!ok && !seenFalse[t]){ seenFalse[t]=1; log('isTypeSupported=false: '+String(t).slice(0,80)); }
+            return ok;
+          };
+        }
+        var oasb = OMS.prototype && OMS.prototype.addSourceBuffer;
+        if(oasb){
+          OMS.prototype.addSourceBuffer = function(type){
+            log('SourceBuffer追加: '+String(type).slice(0,80));
+            var sb;
+            try{ sb = oasb.call(this, type); }catch(e){ log('SourceBuffer追加拒否: '+errName(e)); throw e; }
+            try{
+              sb.addEventListener('error', function(){ log('SourceBuffer エラー'); });
+              var oab = sb.appendBuffer.bind(sb);
+              var n = 0;
+              sb.appendBuffer = function(d){ n++; if(n<=3) log('appendBuffer #'+n+' ('+(d?d.byteLength:0)+' bytes)'); return oab(d); };
+            }catch(e){}
+            return sb;
+          };
+        }
+        window.MediaSource = function(){
+          var ms = new OMS();
+          log('MediaSource作成');
+          try{
+            ms.addEventListener('sourceopen', function(){ log('MediaSource sourceopen'); });
+            ms.addEventListener('sourceended', function(){ log('MediaSource sourceended'); });
+            ms.addEventListener('sourceclose', function(){ log('MediaSource sourceclose'); });
+          }catch(e){}
+          return ms;
+        };
+        window.MediaSource.prototype = OMS.prototype;
+        window.MediaSource.isTypeSupported = OMS.isTypeSupported;
+        if(OMS.canConstructInDedicatedWorker!==undefined){ try{ window.MediaSource.canConstructInDedicatedWorker = OMS.canConstructInDedicatedWorker; }catch(e){} }
+      }
+    }catch(e){}
+
+    // ---- 通信の記録(fetch/XHR)。クエリ文字列は記録しない ----
+    function interesting(u){ return /license|widevine|\/audio\/|audio-ak|token|playback|metadata|storage-resolve|apresolve|dealer|manifest|keymaster|connect-state|track-playback/i.test(u||''); }
+    if(window.fetch){
+      var of = window.fetch.bind(window);
+      window.fetch = function(input, init){
+        var u = (typeof input==='string') ? input : (input && input.url) || '';
+        var r = of(input, init);
+        if(interesting(u)){ log('fetch '+((init&&init.method)||'GET')+' '+shortUrl(u)); r.then(function(res){ log('fetch結果 '+res.status+' '+shortUrl(u)); }).catch(function(e){ log('fetch失敗 '+errName(e)+' '+shortUrl(u)); }); }
+        return r;
+      };
+    }
+    try{
+      if(window.XMLHttpRequest){
+        var oxopen = XMLHttpRequest.prototype.open;
+        var oxsend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function(method, url){ try{ this.__narraUrl=String(url||''); this.__narraMethod=method; }catch(e){} return oxopen.apply(this, arguments); };
+        XMLHttpRequest.prototype.send = function(){
+          var xhr=this;
+          try{
+            if(xhr.__narraUrl && interesting(xhr.__narraUrl)){
+              log('XHR '+(xhr.__narraMethod||'GET')+' '+shortUrl(xhr.__narraUrl));
+              xhr.addEventListener('loadend', function(){ log('XHR結果 '+xhr.status+' '+shortUrl(xhr.__narraUrl)); });
+            }
+          }catch(e){}
+          return oxsend.apply(this, arguments);
+        };
+      }
+    }catch(e){}
+
+    // ---- dealer等のWebSocketの記録 ----
+    try{
+      if(window.WebSocket){
+        var OWS = window.WebSocket;
+        window.WebSocket = function(url, protocols){
+          var ws = protocols ? new OWS(url, protocols) : new OWS(url);
+          var label = shortUrl(url);
+          var got = 0;
+          log('WS接続開始 '+label);
+          try{
+            ws.addEventListener('open', function(){ log('WS接続成功 '+label); });
+            ws.addEventListener('error', function(){ log('WSエラー '+label); });
+            ws.addEventListener('close', function(ev){ log('WS切断 '+label+' code='+ev.code+' clean='+ev.wasClean+' 受信='+got); });
+            ws.addEventListener('message', function(){ got++; if(got===1) log('WS初回メッセージ受信 '+label); });
+          }catch(e){}
+          return ws;
+        };
+        window.WebSocket.prototype = OWS.prototype;
+        window.WebSocket.CONNECTING = OWS.CONNECTING; window.WebSocket.OPEN = OWS.OPEN;
+        window.WebSocket.CLOSING = OWS.CLOSING; window.WebSocket.CLOSED = OWS.CLOSED;
+      }
+    }catch(e){}
+
+    // ---- AudioContext の記録 ----
+    try{
+      var OAC = window.AudioContext || window.webkitAudioContext;
+      if(OAC){
+        var NAC = function(){ var ac = arguments.length ? new OAC(arguments[0]) : new OAC(); log('AudioContext作成 state='+ac.state); try{ ac.addEventListener('statechange', function(){ log('AudioContext state='+ac.state); }); var oresume = ac.resume.bind(ac); ac.resume = function(){ var r=oresume(); if(r&&r.then){ r.then(function(){ log('AudioContext resume成功 state='+ac.state); }).catch(function(e){ log('AudioContext resume拒否: '+errName(e)); }); } return r; }; }catch(e){} return ac; };
+        NAC.prototype = OAC.prototype;
+        window.AudioContext = NAC;
+        if(window.webkitAudioContext) window.webkitAudioContext = NAC;
+      }
+    }catch(e){}
+
+    // ---- 未処理の例外を記録 ----
+    try{
+      window.addEventListener('unhandledrejection', function(ev){ log('未処理の拒否: '+errName(ev.reason)); });
+      var seenErr = {};
+      window.addEventListener('error', function(ev){
+        var m = String(ev.message||'').slice(0,140);
+        if(m && !seenErr[m]){ seenErr[m]=1; log('ページ例外: '+m); }
+      });
+    }catch(e){}
+  }catch(e){}
+
+  // ---- mediaCapabilities.decodingInfo: 記録+保護レベルを落として再試行 ----
+  try{
+    var mc=navigator.mediaCapabilities;
+    if(mc && mc.decodingInfo){
+      var odi=mc.decodingInfo.bind(mc);
+      function logResult(tag, info, r){
+        try{
+          var k = info && info.keySystemConfiguration;
+          log('decodingInfo'+tag+': ks='+(k?k.keySystem:'-')+' rob='+(k?(k.robustness||'-'):'-')+' ct='+String((info&&info.audio&&info.audio.contentType)||(info&&info.video&&info.video.contentType)||'-').slice(0,60)+' => supported='+(r?r.supported:'?')+' smooth='+(r?r.smooth:'?')+' power='+(r?r.powerEfficient:'?'));
+        }catch(e){}
+      }
+      mc.decodingInfo=function(info){
+        return odi(info).then(function(r){
+          logResult('', info, r);
+          if(r && r.supported) return r;
+          if(!info || !info.keySystemConfiguration) return r;
+          var ladder=['SW_SECURE_DECODE','SW_SECURE_CRYPTO'];
+          function tryNext(i){
+            if(i>=ladder.length){
+              // 最終手段: 実在のWidevineアクセスを付けて「再生可」と返す(実際の復号可否はCDMが決める)
+              var origReq = navigator.requestMediaKeySystemAccess;
+              if(!origReq) return Promise.resolve(r);
+              return origReq.call(navigator, info.keySystemConfiguration.keySystem || 'com.widevine.alpha', [{initDataTypes:['cenc'],sessionTypes:['temporary'],audioCapabilities:[{contentType:'audio/mp4;codecs="mp4a.40.2"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'}]).then(function(access){
+                log('decodingInfo最終手段: 実アクセス付きで再生可を返す');
+                return {supported:true, smooth:true, powerEfficient:true, keySystemAccess:access};
+              }).catch(function(){ return r; });
+            }
+            var c2=JSON.parse(JSON.stringify(info));
+            c2.keySystemConfiguration.robustness=ladder[i];
+            return odi(c2).then(function(r2){
+              logResult('(rob='+ladder[i]+')', c2, r2);
+              if(r2 && r2.supported) return r2;
+              return tryNext(i+1);
+            }).catch(function(){ return tryNext(i+1); });
+          }
+          return tryNext(0);
+        }).catch(function(e){ log('decodingInfo例外: '+errName(e)); return odi(info); });
+      };
+    }
+  }catch(e){}
+})();
+"""
+
+        private const val DESKTOP_JS = """
+(function(){
+function def(o,k,g){ try{ Object.defineProperty(o,k,{get:g,configurable:true}); }catch(e){} }
+try{
+  var NP = window.Navigator && Navigator.prototype;
+  if(NP){
+    def(NP,'platform',function(){ return 'Win32'; });
+    def(NP,'maxTouchPoints',function(){ return 0; });
+    var brands=[{brand:'Chromium',version:'@@MAJOR@@'},{brand:'Google Chrome',version:'@@MAJOR@@'},{brand:'Not_A Brand',version:'24'}];
+    var fullList=[{brand:'Chromium',version:'@@FULL@@'},{brand:'Google Chrome',version:'@@FULL@@'},{brand:'Not_A Brand',version:'24.0.0.0'}];
+    var uad={brands:brands,mobile:false,platform:'Windows',
+      getHighEntropyValues:function(h){ return Promise.resolve({brands:brands,mobile:false,platform:'Windows',platformVersion:'15.0.0',architecture:'x86',bitness:'64',model:'',uaFullVersion:'@@FULL@@',fullVersionList:fullList,wow64:false}); },
+      toJSON:function(){ return {brands:brands,mobile:false,platform:'Windows'}; }};
+    def(NP,'userAgentData',function(){ return uad; });
+  }
+}catch(e){}
+try{
+  function fix(){
+    var m=document.querySelector('meta[name=viewport]');
+    if(!m){ if(!document.head) return; m=document.createElement('meta'); m.setAttribute('name','viewport'); document.head.appendChild(m); }
+    if(m.getAttribute('content')!=='width=1280') m.setAttribute('content','width=1280');
+  }
+  var mo=new MutationObserver(fix);
+  mo.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
+  document.addEventListener('DOMContentLoaded',fix);
+  window.addEventListener('load',function(){ fix(); setTimeout(function(){ mo.disconnect(); },3000); });
+}catch(e){}
+})();
+"""
+        private const val DEAMP_JS = "(function(){try{var h=document.documentElement;" +
+            "if(h&&(h.hasAttribute('amp')||h.hasAttribute('\\u26a1'))){var c=document.querySelector('link[rel=\"canonical\"]');" +
+            "if(c&&c.href&&c.href!==location.href&&!/^https?:\\/\\/(www\\.)?google\\./.test(location.href)){location.replace(c.href);}}}catch(e){}})();"
+    }
+}
