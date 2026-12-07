@@ -437,6 +437,14 @@ class MainActivity : ComponentActivity() {
 
     private inner class BrowserClient(val tab: BrowserTab) : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // 診断用: Spotify の再生に関わりそうな通信(接続の登録・再生の命令・DRM のライセンスなど)の宛先を覚えておく
+            val h0 = request.url.host ?: ""
+            if (!request.isForMainFrame && (h0.endsWith("spotify.com") || h0.endsWith("scdn.co") || h0.endsWith("spotifycdn.com")) && tab.consoleLog.size < 200) {
+                val path0 = request.url.path ?: ""
+                if (listOf("connect-state", "track-playback", "widevine", "license", "playback", "command", "audio", "melody", "gabo").any { path0.contains(it) }) {
+                    tab.consoleLog.add("R " + request.method + " " + h0 + path0.take(90))
+                }
+            }
             if (!Prefs.adBlock || request.isForMainFrame) return null
             val scheme = request.url.scheme
             if (scheme != "http" && scheme != "https") return null
@@ -837,7 +845,7 @@ class MainActivity : ComponentActivity() {
                 } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
                 val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
                 val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
-                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・最大40件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー) ---\n" +
+                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・最大40件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー R=Spotifyの再生関係の通信) ---\n" +
                     (if (con.isEmpty()) "なし" else con.take(40).joinToString("\n")) +
                     "\n\n--- ブロックした通信(最大30件) ---\n" + synchronized(t.blockedLog) { if (t.blockedLog.isEmpty()) "なし" else t.blockedLog.take(30).joinToString("\n") { it.take(160) } }
                 AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
