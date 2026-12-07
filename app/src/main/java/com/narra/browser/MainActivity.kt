@@ -1955,6 +1955,99 @@ if(OrigWorker){ function W11(url,opts){ var w=new OrigWorker(url,opts); try{ w.a
 try{ if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){ navigator.userAgentData.getHighEntropyValues(['platform','platformVersion','architecture','model']).then(function(v){ log('高エントロピー platform='+v.platform+' pv='+v.platformVersion+' arch='+v.architecture+' model='+(v.model||'空')); }).catch(function(){}); } }catch(e){}
 }catch(e){}
 })();
+(function(){
+try{
+var L=window.__narraEmeLog=window.__narraEmeLog||[];
+var T0=(window.performance&&performance.now)?performance.now():0;
+function now(){return (window.performance&&performance.now)?performance.now():0;}
+function ts(){return 't=+'+Math.round(now()-T0)+'ms ';}
+function log(s){try{if(L.length<420)L.push(ts()+s);}catch(e){}}
+function h8(s){try{s=String(s||'');var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))>>>0;}return ('00000000'+h.toString(16)).slice(-8);}catch(e){return '?';}}
+log('v12記録開始');
+var cap={hobs:null,devices:null,state:null};
+var ownDev='';var lastAckAt=0;var ackKind='';var replaceAt=0;var rebinds=0;var rebindBusy=false;var nextRebindAt=0;
+function hdrObj(h){var o={};try{if(!h)return o;if(typeof h.forEach==='function'){h.forEach(function(v,k){o[k]=v;});}else{for(var k in h){o[k]=h[k];}}}catch(e){}return o;}
+function clusterSummary(tag,j){try{
+  var ps=(j&&j.player_state)||{};var devs=(j&&j.devices)||{};var n=0;for(var k in devs)n++;
+  var act=(j&&j.active_device_id)||'';
+  var sm=ps.state_machine||null;
+  var trk=(ps.track&&ps.track.uri)?(String(ps.track.uri).split(':')[1]||'?'):'なし';
+  log(tag+' devices='+n+' active=#'+h8(act)+' 自端末active='+(act&&ownDev?(act===ownDev?'true':'false'):'不明')+' paused='+ps.is_paused+' track='+trk+' state_machine='+(sm?('有 tracks='+((sm.tracks||[]).length)+' states='+((sm.states||[]).length)):'無'));
+}catch(e){log(tag+' 解析失敗');}}
+var OF=window.fetch;
+function replay(c,bodyOverride){try{
+  var init={method:c.method,headers:c.headers,body:(bodyOverride!=null?bodyOverride:c.body),credentials:'include'};
+  return OF(c.url,init);
+}catch(e){return Promise.reject(e);}}
+function doRebind(){
+  rebindBusy=true;rebinds++;
+  log('再バインド試行#'+rebinds+' ('+ackKind+'応答後'+Math.round((now()-lastAckAt)/1000)+'秒 replace_stateなし)');
+  var chain=Promise.resolve();
+  if(cap.hobs){chain=chain.then(function(){return replay(cap.hobs).then(function(r){log('再バインド hobs再登録 status='+r.status);}).catch(function(e){log('再バインド hobs再登録 失敗');});});}
+  if(cap.devices){chain=chain.then(function(){return replay(cap.devices).then(function(r){log('再バインド devices再登録 status='+r.status);}).catch(function(e){log('再バインド devices再登録 失敗');});});}
+  if(cap.state){chain=chain.then(function(){
+    var b=cap.state.body;var seq='?';
+    try{var j=JSON.parse(b);if(typeof j.seq_num==='number'){j.seq_num=j.seq_num+rebinds;seq=j.seq_num;b=JSON.stringify(j);}}catch(e){}
+    return replay(cap.state,b).then(function(r){log('再バインド state再送 seq='+seq+' status='+r.status);}).catch(function(e){log('再バインド state再送 失敗');});
+  });}
+  chain.then(function(){
+    var hd=cap.hobs?cap.hobs.headers:{};
+    return OF('https://gae2-spclient.spotify.com/connect-state/v1/cluster',{method:'GET',headers:hd,credentials:'include'}).then(function(r){
+      return r.clone().json().then(function(j){clusterSummary('再バインド後cluster',j);}).catch(function(){log('再バインド後cluster 解析失敗 status='+r.status);});
+    }).catch(function(){log('再バインド後cluster 取得失敗');});
+  }).then(function(){rebindBusy=false;nextRebindAt=now()+5000;}).catch(function(){rebindBusy=false;nextRebindAt=now()+5000;});
+}
+setInterval(function(){try{
+  if(ackKind&&!replaceAt&&!rebindBusy&&rebinds<3&&cap.hobs&&now()-lastAckAt>3000&&now()>=nextRebindAt){doRebind();}
+}catch(e){}},1000);
+window.fetch=function(input,init){
+  var url='';var method='GET';var headers={};var body=null;
+  try{
+    if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
+    method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
+    headers=hdrObj((init&&init.headers)||(input&&input.headers));
+    if(init&&typeof init.body==='string'){body=init.body;}
+  }catch(e){}
+  function store(kind,b){try{cap[kind]={url:url,method:method,headers:headers,body:(typeof b==='string'?b:null)};}catch(e){}}
+  try{
+    if(method==='PUT'&&url.indexOf('/connect-state/v1/devices/hobs_')>=0){if(body!=null)store('hobs',body);else if(input&&input.clone){input.clone().text().then(function(t){store('hobs',t);}).catch(function(){});}}
+    else if(method==='POST'&&url.indexOf('/track-playback/v1/devices')>=0&&url.indexOf('/state')<0){
+      var bd=body;
+      var saveDev=function(t){store('devices',t);try{var j=JSON.parse(t);if(j&&j.device&&j.device.device_id){ownDev=j.device.device_id;log('v12 自端末ID#'+h8(ownDev));}}catch(e){}};
+      if(bd!=null)saveDev(bd);else if(input&&input.clone){input.clone().text().then(saveDev).catch(function(){});}
+    }
+    else if(method==='PUT'&&url.indexOf('/track-playback/v1/devices/')>=0&&url.indexOf('/state')>=0){if(body!=null)store('state',body);else if(input&&input.clone){input.clone().text().then(function(t){store('state',t);}).catch(function(){});}}
+  }catch(e){}
+  var p=OF.apply(this,arguments);
+  try{
+    var isCmd=(url.indexOf('/player/command/')>=0);var isTr=(url.indexOf('/connect/transfer/')>=0);var isCl=(method==='GET'&&url.indexOf('/connect-state/v1/cluster')>=0);
+    if(isCmd||isTr||isCl){
+      p.then(function(r){try{
+        if((isCmd||isTr)&&r&&r.ok){lastAckAt=now();ackKind=isCmd?'command':'transfer';log('v12 '+ackKind+'応答を記録 再バインド監視開始');}
+        if(isCl&&r){r.clone().json().then(function(j){clusterSummary('cluster取得',j);}).catch(function(){});}
+      }catch(e){}}).catch(function(){});
+    }
+  }catch(e){}
+  return p;
+};
+var OW=window.WebSocket;
+if(OW){
+  var NW=function(u,pr){
+    var ws=pr?new OW(u,pr):new OW(u);
+    try{ws.addEventListener('message',function(ev){try{
+      var d=ev.data;if(typeof d!=='string')return;
+      var j=JSON.parse(d);var uri=(j&&j.uri)||'';
+      if(uri.indexOf('track-playback/v1/command')>=0){replaceAt=now();log('v12 replace_state到達 uri種別=track-playback-command type='+(j.type||'?'));}
+      else if(uri.indexOf('connect-state/v1/cluster')>=0){log('v12 cluster push到達');}
+    }catch(e){}});}catch(e){}
+    return ws;
+  };
+  NW.prototype=OW.prototype;
+  NW.CONNECTING=OW.CONNECTING;NW.OPEN=OW.OPEN;NW.CLOSING=OW.CLOSING;NW.CLOSED=OW.CLOSED;
+  window.WebSocket=NW;
+}
+}catch(e){}
+})();
 """
 
         private const val DESKTOP_JS = """
