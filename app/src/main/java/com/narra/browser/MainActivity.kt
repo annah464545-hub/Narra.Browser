@@ -830,6 +830,9 @@ class MainActivity : ComponentActivity() {
             "try{r.vis=document.visibilityState+' focus='+document.hasFocus();r.ms=(navigator.mediaSession?navigator.mediaSession.playbackState:'なし');" +
             "r.media=Array.prototype.map.call(document.querySelectorAll('audio,video'),function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' muted='+e.muted+' vol='+e.volume+' err='+(e.error?(e.error.code+':'+(e.error.message||'')):'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
+            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.emestrict='確認中';" +
+            "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
+            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可';}).catch(function(e){r.emestrict='厳格条件は不可: '+e;});}catch(e){r.emestrict='厳格条件は不可: '+e;}" +
             "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
             "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
             "r.net='確認中';(function(){var hs=['apresolve.spotify.com','dealer.spotify.com','gae2-dealer.spotify.com','gae2-spclient.spotify.com'],out=[],left=hs.length;" +
@@ -847,7 +850,7 @@ class MainActivity : ComponentActivity() {
                     val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
-                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
                         "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
                         "\n音声・動画の要素:\n" + o.optString("media", "なし")
                 } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
@@ -910,6 +913,8 @@ class MainActivity : ComponentActivity() {
         private const val SPOTIFY_EME_JS = """
 (function(){
   try{
+    window.__narraEmeLog = window.__narraEmeLog || [];
+    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>30) window.__narraEmeLog.shift(); }catch(e){} }
     var orig = navigator.requestMediaKeySystemAccess && navigator.requestMediaKeySystemAccess.bind(navigator);
     if(orig){
       function caps(list){
@@ -924,20 +929,59 @@ class MainActivity : ComponentActivity() {
         var c={}; for(var k in cfg) c[k]=cfg[k];
         if(c.persistentState==='required') c.persistentState='optional';
         if(c.distinctiveIdentifier==='required') c.distinctiveIdentifier='optional';
+        if(c.sessionTypes){
+          var st=[], seen={};
+          c.sessionTypes.forEach(function(t){ var u=(t==='persistent-license')?'temporary':t; if(!seen[u]){seen[u]=1; st.push(u);} });
+          c.sessionTypes=st;
+        }
         c.audioCapabilities=caps(c.audioCapabilities);
         c.videoCapabilities=caps(c.videoCapabilities);
         return c;
       }
+      function summarize(cfgs){
+        try{ return cfgs.map(function(c){ return 'ps='+(c.persistentState||'-')+' di='+(c.distinctiveIdentifier||'-')+' st='+((c.sessionTypes||[]).join('|')||'-')+' ac='+((c.audioCapabilities||[]).map(function(x){return x.robustness||'-';}).join('|')||'-')+' vc='+((c.videoCapabilities||[]).map(function(x){return x.robustness||'-';}).join('|')||'-'); }).join(' / '); }catch(e){ return '?'; }
+      }
       navigator.requestMediaKeySystemAccess=function(ks,configs){
-        return orig(ks,configs).catch(function(e){
+        log('EME要求 '+ks+' ['+summarize(configs)+']');
+        return orig(ks,configs).then(function(a){ log('EME成功(そのまま)'); return a; }).catch(function(e){
+          log('EME拒否(そのまま): '+e);
           var dg=configs.map(downgrade);
-          return orig(ks,dg).catch(function(e2){
+          return orig(ks,dg).then(function(a){ log('EME成功(条件を落として)'); return a; }).catch(function(e2){
+            log('EME拒否(条件を落としても): '+e2);
             var minimal=dg.map(function(c){
-              return {initDataTypes:c.initDataTypes||['cenc'],audioCapabilities:c.audioCapabilities,persistentState:'optional',distinctiveIdentifier:'optional'};
+              return {initDataTypes:c.initDataTypes||['cenc'],sessionTypes:['temporary'],audioCapabilities:(c.audioCapabilities&&c.audioCapabilities.length)?c.audioCapabilities:[{contentType:'audio/mp4;codecs="mp4a.40.2"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'};
             });
-            return orig(ks,minimal);
+            return orig(ks,minimal).then(function(a){ log('EME成功(最小構成)'); return a; }).catch(function(e3){ log('EME拒否(最小構成でも): '+e3); throw e3; });
           });
         });
+      };
+    }
+    if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.createSession){
+      var ocs = MediaKeys.prototype.createSession;
+      MediaKeys.prototype.createSession = function(sessionType){
+        var st = sessionType || 'temporary';
+        try{
+          var s = ocs.call(this, st);
+          log('セッション作成成功: '+st);
+          return s;
+        }catch(e){
+          log('セッション作成拒否('+st+'): '+e);
+          if(st!=='temporary'){
+            var s2 = ocs.call(this, 'temporary');
+            log('セッション作成成功(temporaryに落として)');
+            return s2;
+          }
+          throw e;
+        }
+      };
+    }
+    if(window.HTMLMediaElement && HTMLMediaElement.prototype && HTMLMediaElement.prototype.setMediaKeys){
+      var osmk = HTMLMediaElement.prototype.setMediaKeys;
+      HTMLMediaElement.prototype.setMediaKeys = function(mk){
+        log('setMediaKeys 呼び出し');
+        var r = osmk.call(this, mk);
+        if(r && r.then){ r.then(function(){ log('setMediaKeys 成功'); }).catch(function(e){ log('setMediaKeys 拒否: '+e); }); }
+        return r;
       };
     }
   }catch(e){}
