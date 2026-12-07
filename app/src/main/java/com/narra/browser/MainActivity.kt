@@ -831,7 +831,8 @@ class MainActivity : ComponentActivity() {
             "r.media=Array.prototype.map.call(document.querySelectorAll('audio,video'),function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' muted='+e.muted+' vol='+e.volume+' err='+(e.error?(e.error.code+':'+(e.error.message||'')):'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
-            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.emestrict='確認中';" +
+            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.emestrict='確認中';r.mseprobe='確認中';" +
+            "try{var pv=document.createElement('video');var pms=new MediaSource();pv.src=URL.createObjectURL(pms);pms.addEventListener('sourceopen',function(){try{var psb=pms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');r.mseprobe='MSE開通・SourceBuffer追加成功';}catch(e){r.mseprobe='SourceBuffer追加失敗: '+e;}});setTimeout(function(){if(r.mseprobe==='確認中')r.mseprobe='sourceopenが来ない';},3000);}catch(e){r.mseprobe='MSE作成失敗: '+e;}" +
             "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
             "navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可';}).catch(function(e){r.emestrict='厳格条件は不可: '+e;});}catch(e){r.emestrict='厳格条件は不可: '+e;}" +
             "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
@@ -851,7 +852,7 @@ class MainActivity : ComponentActivity() {
                     val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
-                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nMSEプローブ: " + o.optString("mseprobe", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
                         "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
                         "\n音声・動画の要素:\n" + o.optString("media", "なし") +
                         "\n追跡中のメディア要素(DOM外含む):\n" + o.optString("tracked", "なし")
@@ -1270,6 +1271,96 @@ class MainActivity : ComponentActivity() {
         }).catch(function(e){ log('decodingInfo例外: '+errName(e)); return odi(info); });
       };
     }
+  }catch(e){}
+})();(function(){
+  try{
+    window.__narraEmeLog = window.__narraEmeLog || [];
+    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>220) window.__narraEmeLog.shift(); }catch(e){} }
+    log('v6記録開始 setServerCertificate=' + (window.MediaKeys && MediaKeys.prototype ? typeof MediaKeys.prototype.setServerCertificate : 'MediaKeysなし') + ' chrome=' + (window.chrome ? '有' : '無') + ' plugins=' + (navigator.plugins ? navigator.plugins.length : 'なし') + ' SAB=' + (typeof SharedArrayBuffer));
+    if(!window.chrome){ try{ window.chrome = {}; log('window.chrome を補完'); }catch(e){} }
+    try{
+      if(navigator.plugins && navigator.plugins.length===0){
+        var pl = [{name:'PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Chrome PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Chromium PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'Microsoft Edge PDF Viewer',filename:'internal-pdf-viewer',description:'Portable Document Format'},{name:'WebKit built-in PDF',filename:'internal-pdf-viewer',description:'Portable Document Format'}];
+        pl.item = function(i){ return pl[i]||null; };
+        pl.namedItem = function(n){ for(var i=0;i<pl.length;i++) if(pl[i].name===n) return pl[i]; return null; };
+        pl.refresh = function(){};
+        Object.defineProperty(navigator, 'plugins', { get: function(){ return pl; }, configurable: true });
+        log('navigator.plugins を補完');
+      }
+    }catch(e){}
+    try{
+      var OWS = window.WebSocket;
+      if(OWS){
+        var nws = 0;
+        window.WebSocket = function(url, protocols){
+          var ws = protocols ? new OWS(url, protocols) : new OWS(url);
+          var id = ++nws;
+          ws.addEventListener('message', function(ev){
+            try{
+              var d = ev.data;
+              if(typeof d === 'string'){
+                var info = 'len=' + d.length;
+                try{
+                  var j = JSON.parse(d);
+                  info += ' type=' + (j.type||'-');
+                  if(j.payloads && j.payloads[0]) info += ' payloadKeys=' + Object.keys(j.payloads[0]).slice(0,6).join(',');
+                  if(j.headers) info += ' headerKeys=' + Object.keys(j.headers).slice(0,6).join(',');
+                }catch(e2){}
+                log('WS受信#'+id+' '+info);
+              } else {
+                log('WS受信#'+id+' バイナリ');
+              }
+            }catch(e){}
+          });
+          ws.addEventListener('close', function(ev){ log('WS切断#'+id+' code='+ev.code); });
+          ws.addEventListener('error', function(){ log('WSエラー#'+id); });
+          return ws;
+        };
+        window.WebSocket.prototype = OWS.prototype;
+        window.WebSocket.CONNECTING = OWS.CONNECTING; window.WebSocket.OPEN = OWS.OPEN; window.WebSocket.CLOSING = OWS.CLOSING; window.WebSocket.CLOSED = OWS.CLOSED;
+      }
+    }catch(e){}
+    try{
+      var OW = window.Worker;
+      if(OW){
+        window.Worker = function(url, opts){
+          log('Worker作成: ' + String(url).slice(0,60));
+          var w = opts ? new OW(url, opts) : new OW(url);
+          w.addEventListener('error', function(ev){ log('Workerエラー: ' + (ev.message||ev.type||'')); });
+          return w;
+        };
+        window.Worker.prototype = OW.prototype;
+      }
+    }catch(e){}
+    try{
+      var ocpt = HTMLMediaElement.prototype.canPlayType;
+      var ncpt = 0;
+      HTMLMediaElement.prototype.canPlayType = function(t){
+        var r = ocpt.call(this, t);
+        if(ncpt < 12){ ncpt++; log('canPlayType '+t+' = '+(r||'不可')); }
+        return r;
+      };
+    }catch(e){}
+    try{
+      var mc = navigator.mediaCapabilities;
+      if(mc && mc.decodingInfo){
+        var odi2 = mc.decodingInfo.bind(mc);
+        var ndi = 0;
+        mc.decodingInfo = function(info){
+          var r = odi2(info);
+          if(ndi < 12){ ndi++; var desc = ''; try{ desc = (info.type||'')+' '+((info.audio&&info.audio.contentType)||(info.video&&info.video.contentType)||'')+' ks='+((info.keySystemConfiguration&&info.keySystemConfiguration.keySystem)||'-')+' rob='+((info.keySystemConfiguration&&info.keySystemConfiguration.robustness)||'-'); }catch(e){} r.then(function(res){ log('decodingInfo '+desc+' -> supported='+(res&&res.supported)+' smooth='+(res&&res.smooth)); }).catch(function(e){ log('decodingInfo拒否 '+desc+': '+e); }); }
+          return r;
+        };
+      }
+    }catch(e){}
+    try{
+      var ocou = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function(obj){
+        var r = ocou(obj);
+        try{ if(obj && window.MediaSource && obj instanceof MediaSource) log('MediaSourceのURL作成'); }catch(e){}
+        return r;
+      };
+    }catch(e){}
   }catch(e){}
 })();
 """
