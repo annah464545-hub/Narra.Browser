@@ -829,9 +829,14 @@ class MainActivity : ComponentActivity() {
             "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
             "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
             "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
+            "r.net='確認中';(function(){var hs=['apresolve.spotify.com','dealer.spotify.com','gae2-dealer.spotify.com','gae2-spclient.spotify.com'],out=[],left=hs.length;" +
+            "hs.forEach(function(h){var t0=Date.now(),done=false,c=window.AbortController?new AbortController():null;" +
+            "var fin=function(m){if(done)return;done=true;out.push(h+'='+m+'('+(Date.now()-t0)+'ms)');if(--left===0)r.net=out.join(' ');};" +
+            "setTimeout(function(){if(c)c.abort();fin('時間切れ');},4000);" +
+            "try{fetch('https://'+h+'/',{mode:'no-cors',cache:'no-store',signal:c?c.signal:undefined}).then(function(){fin('到達')}).catch(function(e){fin('失敗')});}catch(e){fin('失敗')}});})();" +
             "return 'ok';})()"
         wv.evaluateJavascript(js, null)
-        toast("診断しています…")
+        toast("診断しています(5秒ほどかかります)…")
         Handler(Looper.getMainLooper()).postDelayed({
             wv.evaluateJavascript("JSON.stringify(window.__narraDiag||{})") { raw ->
                 var info = ""
@@ -840,19 +845,25 @@ class MainActivity : ComponentActivity() {
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
                         "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") +
-                        "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
+                        "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
                         "\n音声・動画の要素:\n" + o.optString("media", "なし")
                 } catch (e: Exception) { info = "ページの情報を取得できませんでした: " + (e.message ?: "") }
-                val con = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
+                val raw0 = synchronized(t.consoleLog) { ArrayList(t.consoleLog) }
+                // 同じ内容は「×回数」にまとめ、重要なもの(E/N/H)→警告(W)→情報(I)→Spotify の通信(R)の順に並べる
+                val counts = LinkedHashMap<String, Int>()
+                for (l in raw0) counts[l] = (counts[l] ?: 0) + 1
+                val order = listOf("E ", "N ", "H ", "W ", "I ", "R ")
+                val con = counts.entries.sortedBy { e -> order.indexOfFirst { e.key.startsWith(it) }.let { if (it < 0) 9 else it } }
+                    .map { e -> (if (e.value > 1) e.key.take(170) + " ×" + e.value else e.key.take(170)) }
                 val text = info + "\nアプリ名のヘッダを送らない: " + (if (Prefs.hideRequestedWith) "オン" else "オフ") +
-                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・最大40件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー R=Spotifyの再生関係の通信) ---\n" +
-                    (if (con.isEmpty()) "なし" else con.take(40).joinToString("\n")) +
+                    "\nこのページでブロックした通信: " + t.blocked.get() + "件\n\n--- ページのエラー・警告(" + con.size + "件・まとめて最大60件。E=コンソール W=警告 N=通信の失敗 H=HTTPエラー R=Spotifyの再生関係の通信) ---\n" +
+                    (if (con.isEmpty()) "なし" else con.take(60).joinToString("\n")) +
                     "\n\n--- ブロックした通信(最大30件) ---\n" + synchronized(t.blockedLog) { if (t.blockedLog.isEmpty()) "なし" else t.blockedLog.take(30).joinToString("\n") { it.take(160) } }
                 AlertDialog.Builder(this).setTitle("ページの診断").setMessage(text.take(7000))
                     .setPositiveButton("閉じる", null)
                     .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
             }
-        }, 1500)
+        }, 4800)
     }
 
     private fun showBlockedLog(t: BrowserTab) {
