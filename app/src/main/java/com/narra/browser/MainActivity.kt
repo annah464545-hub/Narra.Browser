@@ -100,6 +100,14 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ 画面の組み立て
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(
+                object : android.webkit.ServiceWorkerClient() {
+                    override fun shouldInterceptRequest(request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? = null
+                }
+            )
+        } catch (e: Exception) {
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         buildUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -830,11 +838,17 @@ class MainActivity : ComponentActivity() {
             "try{r.vis=document.visibilityState+' focus='+document.hasFocus();r.ms=(navigator.mediaSession?navigator.mediaSession.playbackState:'なし');" +
             "r.media=Array.prototype.map.call(document.querySelectorAll('audio,video'),function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' muted='+e.muted+' vol='+e.volume+' err='+(e.error?(e.error.code+':'+(e.error.message||'')):'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
-            "r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');}catch(e){r.media='取得失敗: '+e;}" +
-            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.emestrict='確認中';r.mseprobe='確認中';" +
+            "window.__narraDiagProbe=true;r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');window.__narraDiagProbe=false;}catch(e){r.media='取得失敗: '+e;}" +
+            "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.cmdreach=((r.emelog.indexOf('track-playback命令')>=0)?'replace_state到達あり':'replace_state到達なし')+' / '+((r.emelog.indexOf('cluster到達')>=0)?'cluster到達あり':'cluster到達なし');r.emestrict='確認中';r.mseprobe='確認中';" +
             "try{var pv=document.createElement('video');var pms=new MediaSource();pv.src=URL.createObjectURL(pms);pms.addEventListener('sourceopen',function(){try{var psb=pms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');r.mseprobe='MSE開通・SourceBuffer追加成功';}catch(e){r.mseprobe='SourceBuffer追加失敗: '+e;}});setTimeout(function(){if(r.mseprobe==='確認中')r.mseprobe='sourceopenが来ない';},3000);}catch(e){r.mseprobe='MSE作成失敗: '+e;}" +
             "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
-            "navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可';}).catch(function(e){r.emestrict='厳格条件は不可: '+e;});}catch(e){r.emestrict='厳格条件は不可: '+e;}" +
+            "window.__narraRawProbe=(window.__narraRawProbe||0)+1;navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可(生)';window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}).catch(function(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);});}catch(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}" +
+            "r.workerprobe='確認中';r.workletprobe='確認中';r.hdcpprobe='確認中';r.swprobe='確認中';r.envprobe='SharedWorker='+(typeof window.SharedWorker)+' ManagedMS='+(typeof window.ManagedMediaSource)+' canConstructInWorker='+((window.MediaSource&&MediaSource.canConstructInDedicatedWorker)!==undefined?MediaSource.canConstructInDedicatedWorker:'-');" +
+            "try{var wb=new Blob([\"self.onmessage=function(e){self.postMessage('pong')}\"],{type:'text/javascript'});var wk=new Worker(URL.createObjectURL(wb));wk.onmessage=function(){r.workerprobe='Worker開通';try{wk.terminate();}catch(e){}};wk.onerror=function(e){r.workerprobe='Workerエラー: '+((e&&e.message)||'');};wk.postMessage('ping');setTimeout(function(){if(r.workerprobe==='確認中')r.workerprobe='Worker応答なし';},3000);}catch(e){r.workerprobe='Worker作成失敗: '+e;}" +
+            "r.workerenvir='確認中';try{var wb2=new Blob([\"self.onmessage=function(e){var u=navigator.userAgentData||{};self.postMessage(JSON.stringify({ua:navigator.userAgent.slice(0,80),platform:navigator.platform,brands:(u.brands||[]).map(function(b){return b.brand+'/'+b.version}).join(','),uadPlatform:u.platform||'-',mobile:u.mobile,ws:typeof WebSocket,sw:typeof SharedWorker}))}\"],{type:'text/javascript'});var wk2=new Worker(URL.createObjectURL(wb2));wk2.onmessage=function(e){r.workerenvir=e.data;try{wk2.terminate();}catch(x){}};wk2.onerror=function(e){r.workerenvir='Worker環境エラー: '+((e&&e.message)||'');};wk2.postMessage('go');setTimeout(function(){if(r.workerenvir==='確認中')r.workerenvir='Worker環境応答なし';},3000);}catch(e){r.workerenvir='Worker環境作成失敗: '+e;}" +
+            "try{var ac2=new (window.AudioContext||window.webkitAudioContext)();var wblob=new Blob([\"registerProcessor('narra-probe',class extends AudioWorkletProcessor{process(){return true}})\"],{type:'text/javascript'});ac2.audioWorklet.addModule(URL.createObjectURL(wblob)).then(function(){r.workletprobe='AudioWorklet開通 state='+ac2.state;try{ac2.close();}catch(e){}}).catch(function(e){r.workletprobe='AudioWorklet拒否: '+e;});setTimeout(function(){if(r.workletprobe==='確認中')r.workletprobe='AudioWorklet応答なし';},3000);}catch(e){r.workletprobe='AudioWorklet作成失敗: '+e;}" +
+            "try{window.__narraRawProbe=(window.__narraRawProbe||0)+1;navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{initDataTypes:['cenc'],sessionTypes:['temporary'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],persistentState:'optional',distinctiveIdentifier:'optional'}]).then(function(a){return a.createMediaKeys();}).then(function(mk){return Promise.all(['','1.4','2.0','2.2','2.3'].map(function(v){return mk.getStatusForPolicy({minHdcpVersion:v}).then(function(s){return (v||'なし')+':'+s;}).catch(function(e){return (v||'なし')+':拒否';});}));}).then(function(rs){r.hdcpprobe=rs.join(' ');window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}).catch(function(e){r.hdcpprobe='HDCP確認失敗: '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);});}catch(e){r.hdcpprobe='HDCP確認失敗: '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}" +
+            "try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){navigator.serviceWorker.getRegistrations().then(function(rs){r.swprobe='登録'+rs.length+' controller='+(navigator.serviceWorker.controller?'有':'無');}).catch(function(e){r.swprobe='SW確認失敗: '+e;});}else{r.swprobe='serviceWorker APIなし';}}catch(e){r.swprobe='SW確認失敗: '+e;}" +
             "try{var cfg=[{initDataTypes:['cenc'],audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'SW_SECURE_CRYPTO'}]}];" +
             "navigator.requestMediaKeySystemAccess('com.widevine.alpha',cfg).then(function(a){r.eme='Widevine 利用可';return a.createMediaKeys();}).then(function(){r.eme+=' / 鍵の作成も成功';}).catch(function(e){r.eme='使えません: '+e;});}catch(e){r.eme='使えません: '+e;}" +
             "r.net='確認中';(function(){var hs=['apresolve.spotify.com','dealer.spotify.com','gae2-dealer.spotify.com','gae2-spclient.spotify.com'],out=[],left=hs.length;" +
@@ -852,7 +866,7 @@ class MainActivity : ComponentActivity() {
                     val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
-                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nMSEプローブ: " + o.optString("mseprobe", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nMSEプローブ: " + o.optString("mseprobe", "不明") + "\nWorkerプローブ: " + o.optString("workerprobe", "不明") + "\nAudioWorkletプローブ: " + o.optString("workletprobe", "不明") + "\nHDCPプローブ: " + o.optString("hdcpprobe", "不明") + "\nSWプローブ: " + o.optString("swprobe", "不明") + "\n環境プローブ: " + o.optString("envprobe", "不明") + "\nWorker環境プローブ: " + o.optString("workerenvir", "不明") + "\n再生命令の到達: " + o.optString("cmdreach", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
                         "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
                         "\n音声・動画の要素:\n" + o.optString("media", "なし") +
                         "\n追跡中のメディア要素(DOM外含む):\n" + o.optString("tracked", "なし")
@@ -948,6 +962,7 @@ class MainActivity : ComponentActivity() {
         return c;
       }
       navigator.requestMediaKeySystemAccess=function(ks,configs){
+        if(window.__narraRawProbe) return orig(ks,configs);
         if(ks.indexOf('widevine')<0) return orig(ks,configs);
         return orig(ks,configs).then(function(a){ log('EME成功(そのまま)'); return a; }).catch(function(e){
           log('EME拒否(そのまま): '+errName(e));
@@ -988,6 +1003,7 @@ class MainActivity : ComponentActivity() {
     if(window.MediaKeys && MediaKeys.prototype && MediaKeys.prototype.getStatusForPolicy){
       var ogsp = MediaKeys.prototype.getStatusForPolicy;
       MediaKeys.prototype.getStatusForPolicy = function(policy){
+        if(window.__narraRawProbe) return ogsp.call(this, policy);
         var self=this;
         var hdcp = (policy && policy.minHdcpVersion) || '';
         var r;
@@ -1123,7 +1139,7 @@ class MainActivity : ComponentActivity() {
           var seenFalse = {};
           OMS.isTypeSupported = function(t){
             var ok = omsSupported(t);
-            if(!ok && !seenFalse[t]){ seenFalse[t]=1; log('isTypeSupported=false: '+String(t).slice(0,80)); }
+            if(!ok && !seenFalse[t] && !window.__narraDiagProbe){ seenFalse[t]=1; log('isTypeSupported=false: '+String(t).slice(0,80)); }
             return ok;
           };
         }
@@ -1522,6 +1538,422 @@ class MainActivity : ComponentActivity() {
       }
     }catch(e){}
   }catch(e){}
+})();
+(function(){
+  try{
+    window.__narraEmeLog = window.__narraEmeLog || [];
+    function log(m){ try{ window.__narraEmeLog.push(m); if(window.__narraEmeLog.length>300) window.__narraEmeLog.shift(); }catch(e){} }
+    function prim(k, v){
+      if(v === null) return 'null';
+      var t = typeof v;
+      if(t === 'boolean' || t === 'number') return String(v);
+      if(t === 'string'){
+        if(k && /(^|_)(id|ref)$|token|connection|secret/i.test(k)) return '有(len=' + v.length + ')';
+        return v.length > 40 ? v.slice(0,40) : v;
+      }
+      if(Array.isArray(v)) return '[' + v.slice(0,6).map(function(x){ return prim(k, x); }).join(',') + ']';
+      return '{...}';
+    }
+    function dumpObj(label, o){
+      try{
+        if(!o || typeof o !== 'object'){ log(label + ': なし'); return; }
+        var parts = [];
+        Object.keys(o).slice(0,14).forEach(function(k){ parts.push(k + '=' + prim(k, o[k])); });
+        log(label + ' ' + parts.join(' '));
+      }catch(e){}
+    }
+    log('v9記録開始 SW=' + (typeof navigator.serviceWorker) + ' userActivation=' + (navigator.userActivation ? navigator.userActivation.isActive : '不明'));
+    try{
+      if(navigator.serviceWorker && navigator.serviceWorker.register){
+        var oreg = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+        navigator.serviceWorker.register = function(u, o){
+          log('SW登録試行: ' + String(u).split('?')[0].slice(-50));
+          var r = oreg(u, o);
+          if(r && r.then){ r.then(function(){ log('SW登録 成功'); }).catch(function(e){ log('SW登録 拒否: ' + e); }); }
+          return r;
+        };
+      }
+    }catch(e){}
+    try{
+      if(window.fetch){
+        var of9 = window.fetch.bind(window);
+        window.fetch = function(input, init){
+          var u = (typeof input==='string') ? input : (input && input.url) || '';
+          var r = of9(input, init);
+          try{
+            if(/track-playback\/v1\/devices$/.test(u.split('?')[0]) && init && init.body){
+              var bj = JSON.parse(init.body);
+              if(bj.device){
+                dumpObj('デバイス能力', bj.device.capabilities);
+                log('デバイス種別 type=' + prim('device_type', bj.device.device_type) + ' platform=' + prim('platform_identifier', bj.device.platform_identifier) + ' model=' + prim('model', bj.device.model) + ' brand=' + prim('brand', bj.device.brand) + ' name=' + prim('name', bj.device.name));
+              }
+            }
+            if(/connect-state\/v1\/devices\/hobs_/.test(u) && init && init.body){
+              var hj = JSON.parse(init.body);
+              log('hobs member_type=' + prim('member_type', hj.member_type));
+              if(hj.device) dumpObj('hobs device_info', hj.device.device_info);
+            }
+            if(/track-playback\/v1\/devices\/[^/]+\/state/.test(u)){
+              r.then(function(res){ try{ res.clone().text().then(function(t){
+                try{
+                  var sj = JSON.parse(t);
+                  if(sj.state_machine) dumpObj('状態機械', sj.state_machine);
+                  log('状態応答 endsong=' + prim('endsong', sj.endsong) + ' connection_id有無=' + (sj.connection_id ? '有' : '無'));
+                }catch(e){ log('状態応答 解析不可 len=' + t.length); }
+              }).catch(function(){}); }catch(e){} }).catch(function(){});
+            }
+          }catch(e){}
+          return r;
+        };
+      }
+    }catch(e){}
+    try{
+      var OWS9 = window.WebSocket;
+      if(OWS9){
+        window.WebSocket = function(url, protocols){
+          var ws = protocols ? new OWS9(url, protocols) : new OWS9(url);
+          var osend = ws.send.bind(ws);
+          var n = 0;
+          ws.send = function(d){
+            n++;
+            if(n <= 30){
+              var info = '';
+              try{
+                if(typeof d === 'string'){ var j = JSON.parse(d); info = 'type=' + (j.type||'-') + (j.uri ? ' uri=' + j.uri : ''); }
+                else info = 'バイナリ';
+              }catch(e){ info = '文字列 len=' + String(d).length; }
+              log('WS送信#' + n + ' ' + info);
+            }
+            return osend(d);
+          };
+          return ws;
+        };
+        window.WebSocket.prototype = OWS9.prototype;
+        window.WebSocket.CONNECTING = OWS9.CONNECTING; window.WebSocket.OPEN = OWS9.OPEN; window.WebSocket.CLOSING = OWS9.CLOSING; window.WebSocket.CLOSED = OWS9.CLOSED;
+      }
+    }catch(e){}
+  }catch(e){}
+})();
+(function(){
+  try{
+    window.__narraEmeLog = window.__narraEmeLog || [];
+    function log(m){ try{ window.__narraEmeLog.push('t=+' + Math.round((window.performance && performance.now) ? performance.now() : 0) + 'ms ' + m); if(window.__narraEmeLog.length>320) window.__narraEmeLog.shift(); }catch(e){} }
+    function keysOf(o, n){ try{ return Object.keys(o).slice(0, n||8).join(','); }catch(e){ return '-'; } }
+    // 値を安全な形で出す: 数値・真偽はそのまま、文字列は短く、ID/URI/トークン系は中身を出さない
+    function safeVal(k, v){
+      try{
+        var t = typeof v;
+        if(t === 'boolean' || t === 'number') return String(v);
+        if(t === 'string'){
+          if(/uri/i.test(k)){ var seg = v.split(':'); return seg.length > 1 ? seg[0] + ':' + seg[1] : v.slice(0,20); }
+          if(/(^|_)(id|ref)$|token|connection|secret|key$/i.test(k)) return '有(len=' + v.length + ')';
+          return v.length > 30 ? v.slice(0,30) : v;
+        }
+        if(Array.isArray(v)) return '配列' + v.length + '件';
+        if(v && t === 'object') return '項目[' + keysOf(v,6) + ']';
+        return String(v);
+      }catch(e){ return '-'; }
+    }
+    function safeDump(label, o, maxEntries){
+      try{
+        if(!o || typeof o !== 'object'){ log(label + ': なし'); return; }
+        var parts = [];
+        var limit = maxEntries || 16;
+        (function walk(obj, prefix, depth){
+          if(parts.length >= limit || depth > 3) return;
+          Object.keys(obj).slice(0,20).forEach(function(k){
+            if(parts.length >= limit) return;
+            var v = obj[k];
+            var path = prefix ? prefix + '.' + k : k;
+            if(v && typeof v === 'object' && !Array.isArray(v) && depth < 3){ walk(v, path, depth+1); }
+            else if(Array.isArray(v) && v.length && typeof v[0] === 'object' && depth < 3){ parts.push(path + '=配列' + v.length + '件'); walk(v[0], path + '[0]', depth+1); }
+            else parts.push(path + '=' + safeVal(k, v));
+          });
+        })(o, '', 0);
+        log(label + ' ' + parts.join(' '));
+      }catch(e){}
+    }
+    function uriType(u){ try{ var s = String(u||'').split(':'); return s.length > 1 ? s[0] + ':' + s[1] : (u ? '有' : 'なし'); }catch(e){ return '-'; } }
+    function clusterSummary(label, cj){
+      try{
+        var cl = (cj && cj.cluster) ? cj.cluster : cj;
+        if(!cl || typeof cl !== 'object'){ log(label + ': clusterなし keys=' + keysOf(cj,8)); return; }
+        var devs = cl.devices || {};
+        var devIds = Object.keys(devs);
+        var own = window.__narraDeviceId || '';
+        var ownEntry = null, ownKey = '';
+        devIds.forEach(function(id){ if(id === own || (own && id.indexOf(own.slice(0,20)) === 0) || (own && own.indexOf(id.slice(0,20)) === 0)){ ownEntry = devs[id]; ownKey = id; } });
+        var active = cl.active_device_id || '';
+        var isOwnActive = !!(active && own && (active === own || active.indexOf(own.slice(0,20)) === 0 || own.indexOf(active.slice(0,20)) === 0));
+        var ps = cl.player_state || {};
+        log(label + ' devices=' + devIds.length + ' 自端末active=' + isOwnActive + ' 自端末登録=' + (ownEntry ? '有' : '無') + ' player: paused=' + ps.is_paused + ' speed=' + ps.playback_speed + ' track=' + uriType(ps.track && ps.track.uri) + ' buffering=' + ps.is_buffering + ' restrictions=[' + keysOf(ps.restrictions||{},6) + ']');
+        if(ownEntry){
+          var di = ownEntry.device_info || ownEntry;
+          if(di.capabilities) safeDump(label + ' 自端末capabilities(サーバ側)', di.capabilities, 14);
+          log(label + ' 自端末 type=' + safeVal('device_type', di.device_type) + ' brand=' + safeVal('brand', di.brand) + ' model=' + safeVal('model', di.model) + ' restricted=' + ownEntry.is_restricted + ' volume=' + ownEntry.volume_percent);
+        }
+      }catch(e){}
+    }
+    log('v10記録開始 SharedWorker=' + (typeof window.SharedWorker) + ' ManagedMediaSource=' + (typeof window.ManagedMediaSource) + ' secureContext=' + window.isSecureContext + ' cores=' + (navigator.hardwareConcurrency||'-') + ' deviceMemory=' + (navigator.deviceMemory||'-'));
+
+    // ---- SharedWorker が無い WebView 向け補完(専用Worker+MessageChannelで単一タブ分を再現) ----
+    try{
+      if(typeof window.SharedWorker === 'undefined' && window.Worker && window.MessageChannel){
+        var __swCache = {};
+        window.SharedWorker = function(url, opts){
+          var name = (opts && opts.name) || '';
+          var type = (opts && opts.type) || 'classic';
+          var abs = new URL(url, location.href).href;
+          var cacheKey = abs + '|' + name + '|' + type;
+          log('SharedWorker補完で作成: ' + abs.split('?')[0].slice(-50) + ' type=' + type);
+          var entry = __swCache[cacheKey];
+          if(!entry){
+            var pre = "var __swPorts=[];var __swReady=false;function __swDispatch(){if(!__swReady)return;while(__swPorts.length){var p=__swPorts.shift();try{var ev;try{ev=new MessageEvent('connect',{ports:[p]});}catch(e){ev=new Event('connect');ev.ports=[p];}self.dispatchEvent(ev);if(typeof self.onconnect==='function')self.onconnect(ev);}catch(e){}}}self.addEventListener('message',function(e){if(e.data&&e.data.__narraSW){__swPorts.push(e.ports&&e.ports[0]);__swDispatch();}});";
+            var blobCode;
+            if(type === 'module'){ blobCode = pre + "import(" + JSON.stringify(abs) + ").then(function(){__swReady=true;__swDispatch();}).catch(function(e){setTimeout(function(){throw e;},0);});"; }
+            else { blobCode = pre + "importScripts(" + JSON.stringify(abs) + ");__swReady=true;__swDispatch();"; }
+            var blobUrl = URL.createObjectURL(new Blob([blobCode], {type:'text/javascript'}));
+            var w = (type === 'module') ? new Worker(blobUrl, {type:'module'}) : new Worker(blobUrl);
+            entry = { worker: w, errHandlers: [] };
+            w.addEventListener('error', function(ev){ log('SharedWorker補完エラー: ' + ((ev && ev.message) || '')); entry.errHandlers.slice().forEach(function(f){ try{ f(ev); }catch(e){} }); });
+            __swCache[cacheKey] = entry;
+          }
+          var ch = new MessageChannel();
+          var sw = { port: ch.port1, onerror: null };
+          sw.addEventListener = function(t, f){ if(t === 'error') entry.errHandlers.push(f); };
+          sw.removeEventListener = function(t, f){ if(t === 'error'){ var i = entry.errHandlers.indexOf(f); if(i >= 0) entry.errHandlers.splice(i,1); } };
+          entry.worker.postMessage({__narraSW:true}, [ch.port2]);
+          return sw;
+        };
+        log('SharedWorker補完を有効化');
+      }
+    }catch(e){}
+
+    // ---- window.chrome の参照記録(どの項目をSpotifyが見ているか) ----
+    try{
+      var __chromeTarget = window.chrome || {};
+      if(!__chromeTarget.runtime) __chromeTarget.runtime = {};
+      var __chromeSeen = {};
+      var __chromeProxy = new Proxy(__chromeTarget, {
+        get: function(t, k){
+          if(typeof k === 'string' && !__chromeSeen[k]){ __chromeSeen[k] = 1; log('chrome参照: ' + k); }
+          return t[k];
+        }
+      });
+      Object.defineProperty(window, 'chrome', { value: __chromeProxy, writable: true, configurable: true });
+    }catch(e){}
+
+    // ---- AudioContext の追跡と、操作時のresume試行 ----
+    var __acs = [];
+    try{
+      var OAC10 = window.AudioContext || window.webkitAudioContext;
+      if(OAC10){
+        var NAC10 = function(){ var ac = arguments.length ? new OAC10(arguments[0]) : new OAC10(); __acs.push(ac); return ac; };
+        NAC10.prototype = OAC10.prototype;
+        window.AudioContext = NAC10;
+        if(window.webkitAudioContext) window.webkitAudioContext = NAC10;
+      }
+      var __gestureResume = function(){
+        __acs.forEach(function(ac){ try{ if(ac.state === 'suspended'){ log('ジェスチャでAudioContext resume試行'); ac.resume(); } }catch(e){} });
+      };
+      document.addEventListener('pointerdown', __gestureResume, true);
+      document.addEventListener('touchend', __gestureResume, true);
+    }catch(e){}
+
+    // ---- Worker への送信の記録 ----
+    try{
+      if(window.Worker && Worker.prototype && Worker.prototype.postMessage){
+        var owpm = Worker.prototype.postMessage;
+        var nwpm = 0;
+        Worker.prototype.postMessage = function(msg){
+          if(nwpm < 6 && !(msg && msg.__narraSW)){ nwpm++; try{ log('Worker送信#' + nwpm + ' ' + ((msg && typeof msg === 'object') ? 'keys=' + keysOf(msg,6) + (msg.type ? ' type=' + msg.type : '') : typeof msg)); }catch(e){} }
+          return owpm.apply(this, arguments);
+        };
+      }
+    }catch(e){}
+
+    // ---- mediaSession の状態設定の記録 ----
+    try{
+      if(window.MediaSession && MediaSession.prototype){
+        var dps = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'playbackState');
+        if(dps && dps.set){
+          Object.defineProperty(MediaSession.prototype, 'playbackState', {
+            get: dps.get,
+            set: function(v){ log('mediaSession playbackState=' + v); return dps.set.call(this, v); },
+            configurable: true, enumerable: true
+          });
+        }
+        var dmd = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'metadata');
+        if(dmd && dmd.set){
+          Object.defineProperty(MediaSession.prototype, 'metadata', {
+            get: dmd.get,
+            set: function(v){ log('mediaSession metadata設定'); return dmd.set.call(this, v); },
+            configurable: true, enumerable: true
+          });
+        }
+      }
+    }catch(e){}
+
+    // ---- iframe / window.open の記録 ----
+    try{
+      var oce10 = document.createElement.bind(document);
+      var niframe = 0;
+      document.createElement = function(tag){
+        var el = oce10.apply(document, arguments);
+        try{
+          if(String(tag||'').toLowerCase() === 'iframe' && niframe < 6){
+            niframe++;
+            var id10 = niframe;
+            log('iframe作成#' + id10);
+            try{
+              var oset = el.setAttribute.bind(el);
+              el.setAttribute = function(n, v){ if(n === 'src') log('iframe#' + id10 + ' src=' + String(v).split('?')[0].slice(-60)); return oset(n, v); };
+            }catch(e){}
+          }
+        }catch(e){}
+        return el;
+      };
+      var oopen = window.open;
+      if(oopen){
+        var nopen = 0;
+        window.open = function(u){ if(nopen < 4){ nopen++; log('window.open: ' + String(u||'').split('?')[0].slice(-60)); } return oopen.apply(window, arguments); };
+      }
+    }catch(e){}
+
+    // ---- 命令・状態・cluster の中身(安全な値)と応答の記録 ----
+    try{
+      if(window.fetch){
+        var of10 = window.fetch.bind(window);
+        window.fetch = function(input, init){
+          var u = (typeof input === 'string') ? input : (input && input.url) || '';
+          var r = of10(input, init);
+          try{
+            var path = u.split('?')[0];
+            if(/track-playback\/v1\/devices$/.test(path) && init && init.body){
+              try{ var dj = JSON.parse(init.body); if(dj.device && dj.device.device_id) window.__narraDeviceId = dj.device.device_id; }catch(e){}
+            }
+            if(/player\/command/.test(path)){
+              log('再生命令時刻 vis=' + document.visibilityState + ' focus=' + document.hasFocus() + ' uaActive=' + (navigator.userActivation ? navigator.userActivation.isActive : '-') + ' uaHasBeen=' + (navigator.userActivation ? navigator.userActivation.hasBeenActive : '-'));
+              if(init && init.body){ try{ var cj2 = JSON.parse(init.body); if(cj2.command) safeDump('命令本文', cj2.command, 18); }catch(e){} }
+            }
+            if(/connect\/transfer/.test(path) && init && init.body){
+              try{ var tj = JSON.parse(init.body); safeDump('転送本文', tj, 10); }catch(e){}
+            }
+            if(/track-playback\/v1\/devices\/[^/]+\/state/.test(path)){
+              if(init && init.body){ try{ var sj2 = JSON.parse(init.body); safeDump('状態送信', sj2, 16); }catch(e){} }
+              r.then(function(res){ try{ res.clone().text().then(function(t){ try{ var sr = JSON.parse(t); if(sr.state_machine) safeDump('状態機械詳細', sr.state_machine, 20); log('状態応答 play_metadata=[' + keysOf(sr.play_metadata||{},6) + '] context_metadata=[' + keysOf(sr.context_metadata||{},6) + ']'); }catch(e){} }).catch(function(){}); }catch(e){} }).catch(function(){});
+            }
+            if(/connect-state\/v1\/devices\/hobs_/.test(path)){
+              r.then(function(res){ try{ res.clone().text().then(function(t){ try{ clusterSummary('cluster応答', JSON.parse(t)); }catch(e){ log('cluster応答 解析不可 len=' + t.length); } }).catch(function(){}); }catch(e){} }).catch(function(){});
+            }
+          }catch(e){}
+          return r;
+        };
+      }
+    }catch(e){}
+
+    // ---- dealer WS のcluster系payloadの中身の要約 ----
+    try{
+      var OWS10 = window.WebSocket;
+      if(OWS10){
+        window.WebSocket = function(url, protocols){
+          var ws = protocols ? new OWS10(url, protocols) : new OWS10(url);
+          ws.addEventListener('message', function(ev){
+            try{
+              var d = ev.data;
+              if(typeof d !== 'string' || d.length <= 20) return;
+              var j = JSON.parse(d);
+              var uri = j.uri || '';
+              if(/cluster|connect-state|player/.test(uri)){
+                log('WS cluster系 uri=' + uri.slice(0,70));
+                if(j.payloads && j.payloads.length){
+                  var p0 = j.payloads[0];
+                  try{
+                    var pj = (typeof p0 === 'string') ? JSON.parse(p0) : p0;
+                    clusterSummary('WS cluster', pj);
+                  }catch(e){}
+                }
+              }
+            }catch(e){}
+          });
+          return ws;
+        };
+        window.WebSocket.prototype = OWS10.prototype;
+        window.WebSocket.CONNECTING = OWS10.CONNECTING; window.WebSocket.OPEN = OWS10.OPEN; window.WebSocket.CLOSING = OWS10.CLOSING; window.WebSocket.CLOSED = OWS10.CLOSED;
+      }
+    }catch(e){}
+  }catch(e){}
+})();
+(function(){
+try{
+var L=window.__narraEmeLog=window.__narraEmeLog||[];
+var T0=performance.now();
+function ts(){return 't=+'+Math.round(performance.now()-T0)+'ms ';}
+function log(s){try{if(L.length<400)L.push(ts()+s);}catch(e){}}
+function h8(v){try{v=String(v);var h=0x811c9dc5;for(var i=0;i<v.length;i++){h^=v.charCodeAt(i);h=(h*0x01000193)>>>0;}var s=h.toString(16);while(s.length<8)s='0'+s;return s;}catch(e){return '????????';}}
+var frameTag=(window===window.top)?'top':'sub';
+log('v11記録開始 frame='+frameTag+' path='+(location.pathname||'').slice(-24));
+if(window!==window.top){
+  var sent=0;
+  setInterval(function(){try{
+    var delta=L.slice(sent); sent=L.length;
+    delta.forEach(function(en){ var tagged='sub:'+en; var done=false; try{ if(window.top.__narraMergeLog){ window.top.__narraMergeLog(tagged); done=true; } }catch(e){} if(!done){ try{ window.top.postMessage({__narraLogEntry:tagged},'*'); }catch(e2){} } });
+  }catch(e){}},1000);
+} else {
+  window.__narraMergeLog=function(en){ try{ if(typeof en==='string'&&en.length<400&&L.length<400)L.push(en); }catch(e){} };
+  window.addEventListener('message',function(ev){ try{ var d=ev.data; if(d&&typeof d.__narraLogEntry==='string') window.__narraMergeLog(d.__narraLogEntry); }catch(e){} });
+}
+var sockSeq=0; var pusherHash={};
+var OrigWS=window.WebSocket;
+if(OrigWS){
+  function attach(ws,idx){
+    ws.addEventListener('message',function(ev){ try{
+      var d=ev.data; if(typeof d!=='string')return;
+      var o=null; try{o=JSON.parse(d);}catch(e){}
+      if(!o)return;
+      var uri=o.uri||'';
+      if(uri.indexOf('pusher/v1/connections')>=0){ var cid=(o.headers&&o.headers['Spotify-Connection-Id'])||''; pusherHash[idx]=cid?h8(cid):''; log('WS#'+idx+' pusher接続ID#'+(pusherHash[idx]||'無')); return; }
+      if(uri.indexOf('track-playback/v1/command')>=0){ var p=o.payload||{}; var sm=p.state_machine||{}; var st=(sm.states&&sm.states[0])||{}; log('track-playback命令 WS#'+idx+' type='+(p.type||o.type||'?')+' paused='+(st.paused===undefined?'?':st.paused)+' seek_to='+(p.seek_to===undefined?'?':p.seek_to)+' state_ref='+(p.state_ref?'有':'無')); return; }
+      if(uri.indexOf('connect-state/v1/cluster')>=0){ log('cluster到達 WS#'+idx); return; }
+      if(uri.indexOf('connect-state/v1/player/command')>=0){ log('player/command到達 WS#'+idx+' type='+(o.type||'?')); return; }
+    }catch(e){} });
+    ws.addEventListener('close',function(ev){ log('WS#'+idx+'切断 code='+(ev&&ev.code)); });
+  }
+  function WS11(url,protocols){ var ws=protocols?new OrigWS(url,protocols):new OrigWS(url); var idx=++sockSeq; try{ log('WS#'+idx+'接続開始(v11) '+(url||'').split('?')[0].slice(0,60)); attach(ws,idx); }catch(e){} return ws; }
+  WS11.prototype=OrigWS.prototype; WS11.CONNECTING=0; WS11.OPEN=1; WS11.CLOSING=2; WS11.CLOSED=3;
+  window.WebSocket=WS11;
+}
+var OrigFetch=window.fetch;
+var myDevHash=''; var myConnHash='';
+function hdrGet(h,name){ try{ if(!h)return ''; if(typeof h.get==='function')return h.get(name)||''; var k=Object.keys(h); for(var i=0;i<k.length;i++){ if(k[i].toLowerCase()===name.toLowerCase())return h[k[i]]; } }catch(e){} return ''; }
+if(OrigFetch){ window.fetch=function(input,init){ try{
+  var url=(typeof input==='string')?input:((input&&input.url)||'');
+  var body=(init&&typeof init.body==='string')?init.body:'';
+  var o=null; if(body){ try{o=JSON.parse(body);}catch(e){} }
+  if(url.indexOf('/track-playback/v1/devices')>=0&&url.indexOf('/state')<0&&o){
+    myDevHash=h8((o.device&&o.device.device_id)||o.device_id||'');
+    myConnHash=h8(o.connection_id||'');
+    var caps=(o.device&&o.device.capabilities)||o.capabilities||{};
+    log('登録(track-playback) 端末#'+myDevHash+' 接続#'+myConnHash+' disable_connect='+caps.disable_connect+' enable_play_token='+caps.enable_play_token+' manifest='+(caps.manifest_formats?caps.manifest_formats.join(','):'?'));
+    var match=false; for(var k in pusherHash){ if(pusherHash[k]&&pusherHash[k]===myConnHash)match=true; }
+    log('接続ID一致: '+(match?'WSと一致':'WSと不一致'));
+  }
+  if(url.indexOf('/connect-state/v1/devices/')>=0){
+    var hc=hdrGet(init&&init.headers,'x-spotify-connection-id');
+    var bc=(o&&o.device&&o.device.device_info&&o.device.device_info.connection_id)||'';
+    log('登録(connect-state) header接続#'+(hc?h8(hc):'無')+' body接続#'+(bc?h8(bc):'無')+' member='+(o?o.member_type:'?'));
+  }
+  var m=url.match(/\/(?:player\/command|connect\/transfer)\/from\/[^/]+\/to\/([^/?]+)/);
+  if(m){ var toHash=h8(decodeURIComponent(m[1])); log('命令宛先#'+toHash+' 自端末一致='+(myDevHash?(toHash===myDevHash?'一致':'不一致'):'未登録')); }
+  if(url.indexOf('clienttoken')>=0&&o){
+    var jsd=(o.client_data&&o.client_data.js_sdk_data)||o.js_sdk_data||{};
+    log('clienttoken js_sdk device_type='+(jsd.device_type||'?')+' os='+(jsd.os||'?')+' os_version='+(jsd.os_version||'?'));
+  }
+}catch(e){} return OrigFetch.apply(this,arguments); }; }
+var OrigWorker=window.Worker; var wFrom=0;
+if(OrigWorker){ function W11(url,opts){ var w=new OrigWorker(url,opts); try{ w.addEventListener('message',function(ev){ try{ if(wFrom>=12)return; var d=ev.data; if(d&&d.__narraSW)return; wFrom++; var ks=(d&&typeof d==='object')?Object.keys(d).slice(0,6).join(','):(typeof d); log('Worker受信#'+wFrom+' keys='+ks+' type='+((d&&d.type)||'?')); }catch(e){} }); }catch(e){} return w; } W11.prototype=OrigWorker.prototype; window.Worker=W11; }
+try{ if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){ navigator.userAgentData.getHighEntropyValues(['platform','platformVersion','architecture','model']).then(function(v){ log('高エントロピー platform='+v.platform+' pv='+v.platformVersion+' arch='+v.architecture+' model='+(v.model||'空')); }).catch(function(){}); } }catch(e){}
+}catch(e){}
 })();
 """
 
