@@ -2047,6 +2047,122 @@ if(OW){
   window.WebSocket=NW;
 }
 }catch(e){}
+})();(function(){
+try{
+var L=window.__narraEmeLog=window.__narraEmeLog||[];
+var T0=(window.performance&&performance.now)?performance.now():0;
+function now(){return (window.performance&&performance.now)?performance.now():0;}
+function ts(){return 't=+'+Math.round(now()-T0)+'ms ';}
+function log(s){try{if(L.length<460)L.push(ts()+s);}catch(e){}}
+function h8(s){try{s=String(s||'');var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))>>>0;}return ('00000000'+h.toString(16)).slice(-8);}catch(e){return '?';}}
+function prims(o,depth){var out=[];try{for(var k in o){var v=o[k];if(v===null)out.push(k+'=null');else if(typeof v==='string')out.push(k+'='+(v.length>40?('len'+v.length):v));else if(typeof v==='number'||typeof v==='boolean')out.push(k+'='+v);else if(Array.isArray(v))out.push(k+'=配列'+v.length+'件');else if(depth>0)out.push(k+'={'+prims(v,depth-1).join(',')+'}');else out.push(k+'={...}');}}catch(e){}return out;}
+log('v13記録開始');
+var cap={command:null,transfer:null};
+var kicked=false;var replaceSeen=false;
+var OF=window.fetch;
+function freshId(){var s='';try{var a=new Uint8Array(16);(window.crypto&&crypto.getRandomValues)?crypto.getRandomValues(a):a.forEach(function(_,i){a[i]=Math.floor(Math.random()*256);});a.forEach(function(b){s+=('0'+b.toString(16)).slice(-2);});}catch(e){s='0123456789abcdef0123456789abcdef';}return s;}
+function replayWithNewId(c,kind){
+  var b=c.body;
+  try{var j=JSON.parse(b);var nid=freshId();
+    if(kind==='command'&&j.command&&j.command.logging_params){j.command.logging_params.command_id=nid;}
+    if(kind==='transfer'){j.command_id=nid;}
+    b=JSON.stringify(j);
+  }catch(e){}
+  return OF(c.url,{method:c.method,headers:c.headers,body:b,credentials:'include'}).then(function(r){log('再命令 '+kind+'再送 status='+r.status);}).catch(function(){log('再命令 '+kind+'再送 失敗');});
+}
+function clusterGet(tag){
+  var hd=(cap.command&&cap.command.headers)||{};
+  return OF('https://gae2-spclient.spotify.com/connect-state/v1/cluster',{method:'GET',headers:hd,credentials:'include'}).then(function(r){
+    return r.clone().json().then(function(j){try{
+      var ps=j.player_state||{};var act=j.active_device_id||'';
+      log(tag+' active='+(act?('#'+h8(act)):'空')+' paused='+ps.is_paused+' session='+(ps.playback_session_id?('有len'+String(ps.playback_session_id).length):'無')+' smid='+(ps.state_machine_id?('有len'+String(ps.state_machine_id).length):'無'));
+    }catch(e){log(tag+' 解析失敗');}}).catch(function(){log(tag+' 解析失敗 status='+r.status);});
+  }).catch(function(){log(tag+' 取得失敗');});
+}
+function doKick(){
+  if(kicked||replaceSeen)return;kicked=true;
+  log('再命令開始 (再バインド後もreplace_stateなし)');
+  var chain=Promise.resolve();
+  if(cap.transfer){chain=chain.then(function(){return replayWithNewId(cap.transfer,'transfer');}).then(function(){return clusterGet('再命令後cluster(transfer後)');});}
+  if(cap.command){chain=chain.then(function(){return replayWithNewId(cap.command,'command');}).then(function(){return clusterGet('再命令後cluster(command後)');});}
+  chain.then(function(){log('再命令完了');});
+}
+var kickTimer=null;
+function armKick(){
+  if(kickTimer||kicked)return;
+  kickTimer=setTimeout(function(){kickTimer=null;if(!replaceSeen&&(cap.command||cap.transfer)){doKick();}},9000);
+}
+window.fetch=function(input,init){
+  var url='';var method='GET';var headers={};var body=null;
+  try{
+    if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
+    method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
+    var hh=(init&&init.headers)||(input&&input.headers);
+    if(hh){if(typeof hh.forEach==='function'){hh.forEach(function(v,k){headers[k]=v;});}else{for(var k in hh){headers[k]=hh[k];}}}
+    if(init&&typeof init.body==='string'){body=init.body;}
+  }catch(e){}
+  function hdrInfo(tag){try{
+    var cid='';for(var k in headers){if(k.toLowerCase()==='spotify-connection-id')cid=headers[k];}
+    log(tag+'ヘッダ connectionId='+(cid?('有#'+h8(cid)):'無'));
+  }catch(e){}}
+  try{
+    if(method==='POST'&&url.indexOf('/track-playback/v1/devices')>=0&&url.indexOf('/state')<0&&body){
+      try{var j=JSON.parse(body);var d=j.device||{};
+        log('登録値 platform_identifier='+(d.platform_identifier||'無')+' client_version='+(j.client_version||'無')+' volume='+(j.volume===undefined?'無':j.volume)+' metadata={'+prims(d.metadata||{},0).join(',')+'}');
+      }catch(e){}
+    }
+    if(method==='PUT'&&url.indexOf('/connect-state/v1/devices/hobs_')>=0&&body){
+      try{var j2=JSON.parse(body);var di=(j2.device&&j2.device.device_info)||{};
+        log('hobs値 device_info={'+prims(di,1).join(',')+'}');
+      }catch(e){}
+    }
+    if(method==='PUT'&&url.indexOf('/track-playback/v1/devices/')>=0&&url.indexOf('/state')>=0){hdrInfo('状態送信');}
+    if(method==='POST'&&url.indexOf('/player/command/')>=0){hdrInfo('命令');if(body)cap.command={url:url,method:method,headers:headers,body:body};}
+    if(method==='POST'&&url.indexOf('/connect/transfer/')>=0){hdrInfo('転送');if(body)cap.transfer={url:url,method:method,headers:headers,body:body};}
+  }catch(e){}
+  var p=OF.apply(this,arguments);
+  try{
+    var isState=(method==='PUT'&&url.indexOf('/track-playback/v1/devices/')>=0&&url.indexOf('/state')>=0);
+    var isMeta=(method==='GET'&&url.indexOf('/metadata/4/track/')>=0);
+    var isCmd=(url.indexOf('/player/command/')>=0);var isTr=(url.indexOf('/connect/transfer/')>=0);
+    if(isState||isMeta||isCmd||isTr){
+      p.then(function(r){try{
+        if((isCmd||isTr)&&r&&r.ok){armKick();}
+        if(isState&&r){r.clone().json().then(function(j){try{
+          var cid=j.connection_id;var sm=j.state_machine||{};
+          log('状態応答値 connection_id='+(cid?('有#'+h8(cid)):'空')+' updated_state_ref='+(j.updated_state_ref?('有len'+String(j.updated_state_ref).length):'無')+' sm_tracks='+((sm.tracks||[]).length));
+        }catch(e){}}).catch(function(){});}
+        if(isMeta&&r){r.clone().json().then(function(j){try{
+          var alts=(j.alternative||[]).length;var files=(j.file||[]).map(function(f){return f.format;}).join(',');
+          log('曲情報 playable='+(j.playable===undefined?'項目なし':j.playable)+' restrictions='+(j.restrictions?Object.keys(j.restrictions).join(','):'無')+' alternative='+alts+' formats='+files);
+        }catch(e){log('曲情報 解析失敗');}}).catch(function(){});}
+      }catch(e){}}).catch(function(){});
+    }
+  }catch(e){}
+  return p;
+};
+var OW=window.WebSocket;
+if(OW){
+  var NW=function(u,pr){
+    try{var us=String(u||'');var m=us.match(/^wss?:\/\/[^\/]+\/[^?]*/);log('v13 dealer接続先 '+(m?m[0]:'不明'));}catch(e){}
+    var ws=pr?new OW(u,pr):new OW(u);
+    try{ws.addEventListener('message',function(ev){try{
+      var d=ev.data;if(typeof d!=='string')return;
+      var j=JSON.parse(d);var uri=(j&&j.uri)||'';
+      if(uri.indexOf('track-playback/v1/command')>=0){replaceSeen=true;log('v13 replace_state到達');}
+      if(uri.indexOf('connect-state/v1/cluster')>=0){
+        var pl=(j.payloads&&j.payloads[0])||{};
+        var ps=(pl.cluster&&pl.cluster.player_state)||{};
+        log('v13 cluster push update_reason='+(pl.update_reason||'?')+' session='+(ps.playback_session_id?('有len'+String(ps.playback_session_id).length):'無')+' smid='+(ps.state_machine_id?('有len'+String(ps.state_machine_id).length):'無'));
+      }
+    }catch(e){}});}catch(e){}
+    return ws;
+  };
+  NW.prototype=OW.prototype;
+  NW.CONNECTING=OW.CONNECTING;NW.OPEN=OW.OPEN;NW.CLOSING=OW.CLOSING;NW.CLOSED=OW.CLOSED;
+  window.WebSocket=NW;
+}
+}catch(e){}
 })();
 """
 
