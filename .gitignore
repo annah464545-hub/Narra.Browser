@@ -1,1 +1,22 @@
+# 署名キー・パスワード類(絶対にコミットしない)
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.b64
+keystore*.txt
+password*.txt
+key.properties
+local.properties
+
+# ビルド生成物・IDE
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+captures/
+.cxx/
+*.apk
+*.aab
 
