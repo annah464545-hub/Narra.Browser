@@ -34,6 +34,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.util.Base64
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -52,7 +53,12 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
+import org.json.JSONObject
 
 class BrowserTab(val id: Int, var url: String) {
     var webView: WebView? = null
@@ -64,6 +70,130 @@ class BrowserTab(val id: Int, var url: String) {
     val blockedLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())
     val consoleLog: MutableList<String> = java.util.Collections.synchronizedList(ArrayList<String>())   // ページのコンソールのエラー・警告(診断用)
     val handles = ArrayList<ScriptHandler>()
+}
+
+/**
+ * Spotify 向けの通信を、WebView のネットワークではなくアプリ側（HttpURLConnection）で送るための橋。
+ * WebView はアプリ名のヘッダ（X-Requested-With）を付けて送ることがあり、Spotify はそれを見て
+ * 「アプリ内ブラウザ」と判定する。ここではそのヘッダを付けず、デスクトップ Chrome と同じ
+ * User-Agent / Client Hints で送ることで、通常のブラウザと同じ見え方にする。
+ */
+class NarraNetBridge(
+    private val wv: WebView,
+    private val desktopProvider: () -> Boolean,
+    private val uaProvider: () -> String,
+    private val fullVersionProvider: () -> String
+) {
+    private val executor = Executors.newCachedThreadPool()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @android.webkit.JavascriptInterface
+    fun fetchAsync(id: String, url: String, method: String, headersJson: String, bodyB64: String?, referer: String?) {
+        executor.execute {
+            val result = try {
+                if (!desktopProvider()) JSONObject().put("error", "not-desktop").toString()
+                else doFetch(url, method, headersJson, bodyB64, referer)
+            } catch (e: Exception) {
+                JSONObject().put("error", e.javaClass.simpleName + ": " + (e.message ?: "")).toString()
+            }
+            val js = "window.__narraNetCb && window.__narraNetCb(" + JSONObject.quote(id) + "," + JSONObject.quote(result) + ");"
+            mainHandler.post { try { wv.evaluateJavascript(js, null) } catch (_: Exception) {} }
+        }
+    }
+
+    private fun doFetch(url: String, method: String, headersJson: String, bodyB64: String?, referer: String?): String {
+        var currentUrl = url
+        var currentMethod = method.uppercase()
+        var bodyBytes: ByteArray? = if (bodyB64.isNullOrEmpty()) null else Base64.decode(bodyB64, Base64.DEFAULT)
+        val headers = JSONObject(headersJson)
+        var redirects = 0
+        while (true) {
+            val conn = URL(currentUrl).openConnection() as HttpURLConnection
+            conn.requestMethod = currentMethod
+            conn.connectTimeout = 10000
+            conn.readTimeout = 20000
+            conn.instanceFollowRedirects = false
+            val keys = headers.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val lk = k.lowercase()
+                if (lk == "x-requested-with" || lk == "host" || lk == "content-length" || lk == "connection" || lk == "accept-encoding" || lk == "user-agent" || lk == "origin" || lk == "referer" || lk.startsWith("sec-fetch-") || lk.startsWith("sec-ch-")) continue
+                conn.setRequestProperty(k, headers.optString(k))
+            }
+            val full = fullVersionProvider()
+            val major = full.substringBefore('.')
+            conn.setRequestProperty("User-Agent", uaProvider())
+            conn.setRequestProperty("Sec-CH-UA", "\"Chromium\";v=\"$major\", \"Google Chrome\";v=\"$major\", \"Not_A Brand\";v=\"24\"")
+            conn.setRequestProperty("Sec-CH-UA-Mobile", "?0")
+            conn.setRequestProperty("Sec-CH-UA-Platform", "\"Windows\"")
+            conn.setRequestProperty("Sec-CH-UA-Platform-Version", "\"15.0.0\"")
+            conn.setRequestProperty("Sec-CH-UA-Arch", "\"x86\"")
+            conn.setRequestProperty("Sec-CH-UA-Bitness", "\"64\"")
+            conn.setRequestProperty("Sec-CH-UA-Model", "\"\"")
+            conn.setRequestProperty("Sec-CH-UA-Full-Version-List", "\"Chromium\";v=\"$full\", \"Google Chrome\";v=\"$full\", \"Not_A Brand\";v=\"24.0.0.0\"")
+            conn.setRequestProperty("Accept-Encoding", "gzip")
+            conn.setRequestProperty("Sec-Fetch-Mode", "cors")
+            conn.setRequestProperty("Sec-Fetch-Dest", "empty")
+            conn.setRequestProperty("Sec-Fetch-Site", "same-site")
+            val lang = java.util.Locale.getDefault().toLanguageTag()
+            conn.setRequestProperty("Accept-Language", if (lang.isEmpty()) "en" else "$lang,en;q=0.8")
+            if (!referer.isNullOrEmpty()) {
+                conn.setRequestProperty("Referer", referer)
+                try {
+                    val ru = URL(referer)
+                    conn.setRequestProperty("Origin", ru.protocol + "://" + ru.host)
+                } catch (_: Exception) {}
+            }
+            val cookie = CookieManager.getInstance().getCookie(currentUrl)
+            if (!cookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", cookie)
+            if (bodyBytes != null && currentMethod != "GET" && currentMethod != "HEAD") {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(bodyBytes) }
+            }
+            val status = conn.responseCode
+            try {
+                val setCookies = conn.headerFields["Set-Cookie"]
+                if (setCookies != null) {
+                    val cm = CookieManager.getInstance()
+                    for (sc in setCookies) cm.setCookie(currentUrl, sc)
+                    cm.flush()
+                }
+            } catch (_: Exception) {}
+            val location = conn.getHeaderField("Location")
+            if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && !location.isNullOrEmpty() && redirects < 5) {
+                try { conn.inputStream?.close() } catch (_: Exception) {}
+                conn.disconnect()
+                redirects++
+                currentUrl = URL(URL(currentUrl), location).toString()
+                if (status == 303 || ((status == 301 || status == 302) && currentMethod == "POST")) {
+                    currentMethod = "GET"
+                    bodyBytes = null
+                }
+                continue
+            }
+            val stream = try { conn.inputStream } catch (e: Exception) { conn.errorStream }
+            var bytes = stream?.readBytes() ?: ByteArray(0)
+            val enc = conn.contentEncoding?.lowercase() ?: ""
+            if (enc.contains("gzip") && bytes.isNotEmpty()) {
+                bytes = GZIPInputStream(ByteArrayInputStream(bytes)).readBytes()
+            }
+            val outHeaders = JSONObject()
+            for ((k, v) in conn.headerFields) {
+                if (k == null) continue
+                val lk = k.lowercase()
+                if (lk == "set-cookie" || lk == "content-encoding" || lk == "content-length" || lk == "transfer-encoding" || lk == "connection") continue
+                outHeaders.put(k, v.joinToString(", "))
+            }
+            conn.disconnect()
+            return JSONObject()
+                .put("status", status)
+                .put("headers", outHeaders)
+                .put("bodyB64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                .put("finalUrl", currentUrl)
+                .put("redirected", redirects > 0)
+                .toString()
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -294,18 +424,12 @@ class MainActivity : ComponentActivity() {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + chromeFullVersion() + " Safari/537.36"
 
     /** UA 文字列と、HTTP ヘッダの Client Hints(Sec-CH-UA-Platform など)の両方を、タブの PC/スマホ設定に合わせる */
-    private fun isSpotifyTab(t: BrowserTab): Boolean {
-        val u = (t.webView?.url ?: t.url).lowercase()
-        return u.contains("spotify.com")
-    }
-
     private fun applyUa(t: BrowserTab) {
         val wv = t.webView ?: return
-        val spotifyDesktop = t.desktop && isSpotifyTab(t)
-        wv.settings.userAgentString = if (t.desktop && !spotifyDesktop) desktopUa() else mobileUa()
+        wv.settings.userAgentString = if (t.desktop) desktopUa() else mobileUa()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             try {
-                val md = if (t.desktop && !spotifyDesktop) {
+                val md = if (t.desktop) {
                     val full = chromeFullVersion()
                     val major = full.substringBefore('.')
                     fun brand(b: String, major: String, full: String) =
@@ -379,6 +503,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
+        wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
         wv.setDownloadListener { url, ua, cd, mime, _ ->
@@ -515,12 +640,6 @@ class MainActivity : ComponentActivity() {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             tab.progress = 0
             if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
-            try {
-                if (tab.desktop) {
-                    val desired = if (isSpotifyTab(tab)) mobileUa() else desktopUa()
-                    if (view.settings.userAgentString != desired) { applyUa(tab); view.reload() }
-                }
-            } catch (_: Exception) { }
             tab.blocked.set(0)
             tab.blockedLog.clear()
             tab.consoleLog.clear()
@@ -862,7 +981,7 @@ class MainActivity : ComponentActivity() {
             "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "window.__narraDiagProbe=true;r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');window.__narraDiagProbe=false;}catch(e){r.media='取得失敗: '+e;}" +
             "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.cmdreach=((r.emelog.indexOf('track-playback命令')>=0)?'replace_state到達あり':'replace_state到達なし')+' / '+((r.emelog.indexOf('cluster到達')>=0)?'cluster到達あり':'cluster到達なし');r.emestrict='確認中';r.mseprobe='確認中';" +
-            "try{var E=r.emelog;var hasR=(E.indexOf('replace_state到達')>=0||E.indexOf('track-playback命令')>=0);var playing=(E.indexOf('setMediaKeys 成功')>=0||E.indexOf('ライセンス要求生成')>=0||E.indexOf('appendBuffer #')>=0);var pf=E.indexOf('曲情報 playable=false')>=0;var actT=E.indexOf('自端末active=true')>=0;var actF=(E.indexOf('自端末active=false')>=0||E.indexOf('active=空')>=0);var sess=E.indexOf('session=有')>=0;var rb=(E.indexOf('再命令後cluster')>=0||E.indexOf('再バインド後cluster')>=0||E.indexOf('再接続後cluster')>=0);var wsc=E.indexOf('WSを閉じます')>=0;var ack=(E.indexOf('最終段監視開始')>=0||E.indexOf('再バインド監視開始')>=0||E.indexOf('命令応答')>=0||E.indexOf('再命令開始')>=0);r.verdict=(E.indexOf('PREMIUM_REQUIRED')>=0||E.indexOf('premium_only_device')>=0)?'サーバが「premium_only_device」で登録を拒否しました。UA文字列までモバイルに揃えても拒否される場合は、登録本文かトークン側の見え方が壁です。診断のUA行と「登録値」を確認してください':(E.indexOf('登録が拒否されました')>=0)?'スマホ登録が403で拒否されました。サーバが登録内容の整合性を検証しています。「v16 登録が拒否されました」の応答が決め手です':(E.indexOf('スマホ登録実験で再生命令が届きました')>=0)?'スマホ登録実験で再生命令が届きました。サーバ側の端末判定（computer登録）が壁でした':(E.indexOf('スマホ登録実験でも再生命令が届きませんでした')>=0)?'スマホ登録でも有効化されません。登録値以外の要因（通信の見え方等）です':playing?'再生開始の記録あり（setMediaKeys/ライセンス/appendBuffer）。音が出ない場合はメディア事象と鍵状態を見てください':hasR?'再生命令は届いています。エンジン側（形式判定・鍵・MSE）で止まっています':pf?'曲側で再生不可と判定されています（playable=false）。別の曲・別の場所での結果と合わせてください':actT?'サーバ側では有効化済み（active=true）ですが再生命令のpushが届いていません（dealer経路）':sess?'サーバ側でセッションは作られていますが、再生命令のpushが届いていません':wsc?'再接続・再送まで試しましたが有効化されません。「登録値」と「曲情報」の値が決め手です':(rb&&actF)?'再送後も有効化されていません（active=false）。サーバが転送・有効化を受け付けていません':ack?'命令は受理されていますが判定前の記録です。再生を押して30秒待ってから診断を開き直してください':'再生命令の記録がありません。再生ボタンを押した直後の診断か確認してください';}catch(e){r.verdict='判定失敗: '+e;}" +
+            "try{var E=r.emelog;var hasR=(E.indexOf('replace_state到達')>=0||E.indexOf('track-playback命令')>=0);var playing=(E.indexOf('setMediaKeys 成功')>=0||E.indexOf('ライセンス要求生成')>=0||E.indexOf('appendBuffer #')>=0);var pf=E.indexOf('曲情報 playable=false')>=0;var actT=E.indexOf('自端末active=true')>=0;var actF=(E.indexOf('自端末active=false')>=0||E.indexOf('active=空')>=0);var sess=E.indexOf('session=有')>=0;var rb=(E.indexOf('再命令後cluster')>=0||E.indexOf('再バインド後cluster')>=0||E.indexOf('再接続後cluster')>=0);var wsc=E.indexOf('WSを閉じます')>=0;var ack=(E.indexOf('最終段監視開始')>=0||E.indexOf('再バインド監視開始')>=0||E.indexOf('命令応答')>=0||E.indexOf('再命令開始')>=0);r.verdict=(E.indexOf('v21 登録native成功')>=0&&hasR)?'v21: デスクトップ端末として登録が受理され、再生命令も届きました。曲戻しとシャフル解除ができるか確認してください':(E.indexOf('v21 登録native成功')>=0)?'v21: 登録は受理されましたが再生命令が届いていません。dealer（WebSocket）経路が次の壁です':(E.indexOf('v21 登録native拒否')>=0)?'v21: 通信の見え方をデスクトップChromeに揃えても登録が拒否されました。壁は通信ヘッダ以外（登録本文・トークン・WebSocketの見え方）です。「登録値」とclienttokenの行が決め手です':(E.indexOf('replace_state到達')>=0&&E.indexOf('type=computer')>=0)?'computer登録（デスクトップ端末）で再生命令が届きました。曲戻しやシャフル解除などデスクトップ側の操作ができるか確認してください':(E.indexOf('PREMIUM_REQUIRED')>=0||E.indexOf('premium_only_device')>=0)?'サーバが「premium_only_device」で登録を拒否しました。UA文字列までモバイルに揃えても拒否される場合は、登録本文かトークン側の見え方が壁です。診断のUA行と「登録値」を確認してください':(E.indexOf('登録が拒否されました')>=0)?'スマホ登録が403で拒否されました。サーバが登録内容の整合性を検証しています。「v16 登録が拒否されました」の応答が決め手です':(E.indexOf('スマホ登録実験で再生命令が届きました')>=0)?'スマホ登録実験で再生命令が届きました。サーバ側の端末判定（computer登録）が壁でした':(E.indexOf('スマホ登録実験でも再生命令が届きませんでした')>=0)?'スマホ登録でも有効化されません。登録値以外の要因（通信の見え方等）です':playing?'再生開始の記録あり（setMediaKeys/ライセンス/appendBuffer）。音が出ない場合はメディア事象と鍵状態を見てください':hasR?'再生命令は届いています。エンジン側（形式判定・鍵・MSE）で止まっています':pf?'曲側で再生不可と判定されています（playable=false）。別の曲・別の場所での結果と合わせてください':actT?'サーバ側では有効化済み（active=true）ですが再生命令のpushが届いていません（dealer経路）':sess?'サーバ側でセッションは作られていますが、再生命令のpushが届いていません':wsc?'再接続・再送まで試しましたが有効化されません。「登録値」と「曲情報」の値が決め手です':(rb&&actF)?'再送後も有効化されていません（active=false）。サーバが転送・有効化を受け付けていません':ack?'命令は受理されていますが判定前の記録です。再生を押して30秒待ってから診断を開き直してください':'再生命令の記録がありません。再生ボタンを押した直後の診断か確認してください';}catch(e){r.verdict='判定失敗: '+e;}" +
             "try{var pv=document.createElement('video');var pms=new MediaSource();pv.src=URL.createObjectURL(pms);pms.addEventListener('sourceopen',function(){try{var psb=pms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');r.mseprobe='MSE開通・SourceBuffer追加成功';}catch(e){r.mseprobe='SourceBuffer追加失敗: '+e;}});setTimeout(function(){if(r.mseprobe==='確認中')r.mseprobe='sourceopenが来ない';},3000);}catch(e){r.mseprobe='MSE作成失敗: '+e;}" +
             "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
             "window.__narraRawProbe=(window.__narraRawProbe||0)+1;navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可(生)';window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}).catch(function(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);});}catch(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}" +
@@ -952,6 +1071,145 @@ class MainActivity : ComponentActivity() {
 
         // SPOTIFY_EME_JS は JVM の文字列定数上限（UTF-8 65535バイト）を超えるため、3分割して結合する
         private const val EME_PART1 = """
+(function(){
+  try{
+    if(!window.NarraNet || typeof window.NarraNet.fetchAsync!=='function') return;
+    var seq=0; var cbs={};
+    window.__narraNetCb=function(id,result){ var cb=cbs[id]; if(cb){ delete cbs[id]; cb(result); } };
+    var realFetch=window.fetch;
+    var stats={native:0,fallback:0,xhr:0};
+    function log21(m){ try{ var L=(window.__narraEmeLog=window.__narraEmeLog||[]); L.push('v21 '+m); if(L.length>460) L.shift(); }catch(e){} }
+    function route(u){
+      try{
+        var url=new URL(u, location.href);
+        var h=url.hostname, p=url.pathname;
+        if(h==='clienttoken.spotify.com') return true;
+        if(h==='api.spotify.com') return true;
+        if(h==='open.spotify.com' && p.indexOf('/api/token')===0) return true;
+        if((h==='gae2-spclient.spotify.com'||h==='spclient.wg.spotify.com') &&
+           (p.indexOf('/track-playback/')>=0||p.indexOf('/connect-state/')>=0||p.indexOf('/extended-metadata/')>=0||p.indexOf('/melody/')>=0||p.indexOf('/storage-resolve/')>=0||p.indexOf('/collection/')>=0||p.indexOf('/color-lyrics/')>=0||p.indexOf('/widevine-license/')>=0)) return true;
+      }catch(e){}
+      return false;
+    }
+    function b64encode(bytes){
+      var bin=''; var CH=0x8000;
+      for(var i=0;i<bytes.length;i+=CH){ bin+=String.fromCharCode.apply(null, bytes.subarray(i,i+CH)); }
+      return btoa(bin);
+    }
+    function b64decode(b64){
+      var bin=atob(b64||''); var out=new Uint8Array(bin.length);
+      for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+      return out;
+    }
+    function bodyToBytes(body){
+      return new Promise(function(resolve){
+        try{
+          if(body==null){ resolve(null); return; }
+          if(typeof body==='string'){ resolve(new TextEncoder().encode(body)); return; }
+          if(body instanceof ArrayBuffer){ resolve(new Uint8Array(body)); return; }
+          if(ArrayBuffer.isView(body)){ resolve(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)); return; }
+          if(typeof URLSearchParams!=='undefined' && body instanceof URLSearchParams){ resolve(new TextEncoder().encode(String(body))); return; }
+          if(typeof Blob!=='undefined' && body instanceof Blob){ body.arrayBuffer().then(function(ab){ resolve(new Uint8Array(ab)); }, function(){ resolve(undefined); }); return; }
+          resolve(undefined);
+        }catch(e){ resolve(undefined); }
+      });
+    }
+    function isRegistration(urlStr, method){
+      try{
+        var p=new URL(urlStr, location.href).pathname;
+        return method.toUpperCase()==='PUT' && /\/track-playback\/v1\/devices\/[^\/]+$/.test(p);
+      }catch(e){ return false; }
+    }
+    function headersToObj(h){
+      var o={};
+      try{
+        if(!h) return o;
+        if(typeof Headers!=='undefined' && h instanceof Headers){ h.forEach(function(v,k){ o[k]=v; }); }
+        else if(Array.isArray(h)){ h.forEach(function(pair){ o[pair[0]]=pair[1]; }); }
+        else { Object.keys(h).forEach(function(k){ o[k]=h[k]; }); }
+      }catch(e){}
+      return o;
+    }
+    function shortUrl(u){ try{ return String(u).split('?')[0].replace('https://','').slice(0,70); }catch(e){ return ''; } }
+    window.fetch=function(input, init){
+      var urlStr, method='GET', headers={}, body=null, req=null, hasBody=false;
+      var self=this; var origArgs=arguments;
+      try{
+        if(typeof input==='string' || (typeof URL!=='undefined' && input instanceof URL)){ urlStr=String(input); }
+        else if(input && typeof input.url==='string'){ req=input; urlStr=input.url; method=input.method||'GET'; headers=headersToObj(input.headers); }
+        else { return realFetch.apply(this,arguments); }
+        if(init){
+          if(init.method) method=init.method;
+          if(init.headers) headers=headersToObj(init.headers);
+          if(init.body!=null){ body=init.body; hasBody=true; }
+        }
+        if(!window.__narraDesktopMode) return realFetch.apply(this,arguments);
+        if(!route(urlStr)) return realFetch.apply(this,arguments);
+        var absUrl=new URL(urlStr, location.href).href;
+        var fallback=function(why){
+          stats.fallback++;
+          log21('native失敗のため通常fetchへ fallback='+stats.fallback+' 理由='+why+' '+shortUrl(absUrl));
+          return realFetch.apply(self, origArgs);
+        };
+        var doBridge=function(bytes){
+          return new Promise(function(resolve,reject){
+            var id='n'+(++seq);
+            var timer=setTimeout(function(){ delete cbs[id]; fallback('timeout').then(resolve,reject); }, 30000);
+            cbs[id]=function(resultStr){
+              clearTimeout(timer);
+              try{
+                var r=JSON.parse(resultStr);
+                if(r.error){ fallback('error:'+r.error).then(resolve,reject); return; }
+                stats.native++;
+                log21('native fetch '+method+' '+shortUrl(absUrl)+' status='+r.status);
+                var hdrs={};
+                Object.keys(r.headers||{}).forEach(function(k){ hdrs[k]=r.headers[k]; });
+                var respBytes=b64decode(r.bodyB64||'');
+                if(absUrl.indexOf('clienttoken.spotify.com')>=0) log21('clienttoken native status='+r.status);
+                if(isRegistration(absUrl, method)){
+                  if(r.status>=200 && r.status<300) log21('登録native成功 status='+r.status+' native件数='+stats.native+' fallback='+stats.fallback);
+                  else {
+                    var tx=''; try{ tx=new TextDecoder().decode(respBytes.slice(0,512)); }catch(e){}
+                    if(tx.indexOf('premium_only_device')>=0||tx.indexOf('PREMIUM_REQUIRED')>=0) log21('登録native拒否 premium_only_device status='+r.status);
+                    else log21('登録native拒否 status='+r.status);
+                  }
+                }
+                var nullBody=(r.status===204||r.status===205||r.status===304);
+                resolve(new Response(nullBody?null:respBytes,{status:r.status,headers:hdrs}));
+              }catch(e){ fallback('応答処理失敗').then(resolve,reject); }
+            };
+            try{ window.NarraNet.fetchAsync(id, absUrl, method, JSON.stringify(headers), bytes?b64encode(bytes):null, location.href); }
+            catch(e){ clearTimeout(timer); delete cbs[id]; fallback('橋呼び出し失敗').then(resolve,reject); }
+          });
+        };
+        var startBridge=function(bytes){
+          if(bytes===undefined){ log21('未対応の本文形式のため通常fetchへ '+shortUrl(absUrl)); return realFetch.apply(self, origArgs); }
+          return doBridge(bytes);
+        };
+        if(hasBody) return bodyToBytes(body).then(startBridge);
+        if(req && method.toUpperCase()!=='GET' && method.toUpperCase()!=='HEAD'){
+          return req.clone().arrayBuffer().then(function(ab){ return startBridge(new Uint8Array(ab)); }, function(){ return realFetch.apply(self, origArgs); });
+        }
+        return doBridge(null);
+      }catch(e){ return realFetch.apply(this,arguments); }
+    };
+    try{
+      var XO=XMLHttpRequest.prototype.open, XS=XMLHttpRequest.prototype.send;
+      var xhrSeen={};
+      XMLHttpRequest.prototype.open=function(m,u){ try{ this.__narraUrl=String(u); this.__narraMethod=String(m||'GET'); }catch(e){} return XO.apply(this,arguments); };
+      XMLHttpRequest.prototype.send=function(){
+        try{
+          if(window.__narraDesktopMode && this.__narraUrl && route(this.__narraUrl)){
+            var key=this.__narraMethod+' '+shortUrl(this.__narraUrl);
+            if(!xhrSeen[key]){ xhrSeen[key]=1; stats.xhr++; log21('XHR経由検出 '+key+'（この経路は橋を通りません）'); }
+          }
+        }catch(e){}
+        return XS.apply(this,arguments);
+      };
+    }catch(e){}
+    log21('native fetch有効化 v21');
+  }catch(e){}
+})();
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
@@ -1563,9 +1821,6 @@ class MainActivity : ComponentActivity() {
     }catch(e){}
   }catch(e){}
 })();
-"""
-        private const val EME_PART2 = """
-
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
@@ -1574,6 +1829,8 @@ class MainActivity : ComponentActivity() {
       if(v === null) return 'null';
       var t = typeof v;
       if(t === 'boolean' || t === 'number') return String(v);
+"""
+        private const val EME_PART2 = """
       if(t === 'string'){
         if(k && /(^|_)(id|ref)$|token|connection|secret/i.test(k)) return '有(len=' + v.length + ')';
         return v.length > 40 ? v.slice(0,40) : v;
@@ -2074,10 +2331,7 @@ if(OW){
   window.WebSocket=NW;
 }
 }catch(e){}
-})();
-"""
-        private const val EME_PART3 = """
-(function(){
+})();(function(){
 try{
 var L=window.__narraEmeLog=window.__narraEmeLog||[];
 var T0=(window.performance&&performance.now)?performance.now():0;
@@ -2160,6 +2414,8 @@ window.fetch=function(input,init){
         if((isCmd||isTr)&&r&&r.ok){armKick();}
         if(isState&&r){r.clone().json().then(function(j){try{
           var cid=j.connection_id;var sm=j.state_machine||{};
+"""
+        private const val EME_PART3 = """
           log('状態応答値 connection_id='+(cid?('有#'+h8(cid)):'空')+' updated_state_ref='+(j.updated_state_ref?('有len'+String(j.updated_state_ref).length):'無')+' sm_tracks='+((sm.tracks||[]).length));
         }catch(e){}}).catch(function(){});}
         if(isMeta&&r){r.clone().json().then(function(j){try{
@@ -2676,16 +2932,16 @@ if(OF){window.fetch=function(input,init){
 };}
 }catch(e){}
 })();
-
 """
         private val SPOTIFY_EME_JS: String = listOf(EME_PART1, EME_PART2, EME_PART3).joinToString("")
 
         private const val DESKTOP_JS = """
 (function(){
+try{ window.__narraDesktopMode=true; }catch(e){}
 function def(o,k,g){ try{ Object.defineProperty(o,k,{get:g,configurable:true}); }catch(e){} }
 try{
   var NP = window.Navigator && Navigator.prototype;
-  if(NP && location.hostname.indexOf('spotify.com')<0){
+  if(NP){
     def(NP,'platform',function(){ return 'Win32'; });
     def(NP,'maxTouchPoints',function(){ return 0; });
     var brands=[{brand:'Chromium',version:'@@MAJOR@@'},{brand:'Google Chrome',version:'@@MAJOR@@'},{brand:'Not_A Brand',version:'24'}];
