@@ -452,10 +452,13 @@ class MainActivity : ComponentActivity() {
             val h0 = request.url.host ?: ""
             if (!request.isForMainFrame && (h0.endsWith("spotify.com") || h0.endsWith("scdn.co") || h0.endsWith("spotifycdn.com") || h0.endsWith("akamaized.net")) && tab.consoleLog.size < 200) {
                 try {
-                    if (tab.consoleLog.count { it.startsWith("R HDR") } < 12) {
+                    val pathH = request.url.path ?: ""
+                    val keyPath = listOf("track-playback", "connect-state", "clienttoken", "player/command").any { pathH.contains(it) }
+                    val hdrCap = if (keyPath) 24 else 8
+                    if (tab.consoleLog.count { it.startsWith("R HDR") } < hdrCap) {
                         val hd = request.requestHeaders
                         fun hv(k: String): String = hd.entries.firstOrNull { it.key.equals(k, true) }?.value ?: "無"
-                        tab.consoleLog.add("R HDR " + request.method + " " + h0 + (request.url.path ?: "").take(40) + " xrw=" + hv("X-Requested-With") + " ch-ua=" + hv("Sec-CH-UA") + " ch-mobile=" + hv("Sec-CH-UA-Mobile") + " ch-platform=" + hv("Sec-CH-UA-Platform") + " ch-model=" + hv("Sec-CH-UA-Model") + " ch-arch=" + hv("Sec-CH-UA-Arch") + " ch-fullver=" + if (hv("Sec-CH-UA-Full-Version-List") == "無") "無" else "有")
+                        tab.consoleLog.add("R HDR " + request.method + " " + h0 + pathH.take(40) + " xrw=" + hv("X-Requested-With") + " ch-ua=" + hv("Sec-CH-UA") + " ch-mobile=" + hv("Sec-CH-UA-Mobile") + " ch-platform=" + hv("Sec-CH-UA-Platform") + " ch-pv=" + hv("Sec-CH-UA-Platform-Version") + " ch-model=" + hv("Sec-CH-UA-Model") + " ch-arch=" + hv("Sec-CH-UA-Arch") + " ch-bitness=" + hv("Sec-CH-UA-Bitness") + " ch-wow64=" + hv("Sec-CH-UA-WoW64") + " ch-fullver=" + hv("Sec-CH-UA-Full-Version-List"))
                     }
                 } catch (_: Exception) { }
                 val path0 = request.url.path ?: ""
@@ -847,7 +850,7 @@ class MainActivity : ComponentActivity() {
             "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "window.__narraDiagProbe=true;r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');window.__narraDiagProbe=false;}catch(e){r.media='取得失敗: '+e;}" +
             "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.cmdreach=((r.emelog.indexOf('track-playback命令')>=0)?'replace_state到達あり':'replace_state到達なし')+' / '+((r.emelog.indexOf('cluster到達')>=0)?'cluster到達あり':'cluster到達なし');r.emestrict='確認中';r.mseprobe='確認中';" +
-            "try{var E=r.emelog;var hasR=(E.indexOf('replace_state到達')>=0||E.indexOf('track-playback命令')>=0);var playing=(E.indexOf('setMediaKeys 成功')>=0||E.indexOf('ライセンス要求生成')>=0||E.indexOf('appendBuffer #')>=0);var pf=E.indexOf('曲情報 playable=false')>=0;var actT=E.indexOf('自端末active=true')>=0;var actF=(E.indexOf('自端末active=false')>=0||E.indexOf('active=空')>=0);var sess=E.indexOf('session=有')>=0;var rb=(E.indexOf('再命令後cluster')>=0||E.indexOf('再バインド後cluster')>=0||E.indexOf('再接続後cluster')>=0);var wsc=E.indexOf('WSを閉じます')>=0;var ack=(E.indexOf('最終段監視開始')>=0||E.indexOf('再バインド監視開始')>=0||E.indexOf('命令応答')>=0||E.indexOf('再命令開始')>=0);r.verdict=(E.indexOf('スマホ登録実験で再生命令が届きました')>=0)?'スマホ登録実験で再生命令が届きました。サーバ側の端末判定（computer登録）が壁でした':(E.indexOf('スマホ登録実験でも再生命令が届きませんでした')>=0)?'スマホ登録でも有効化されません。登録値以外の要因（通信の見え方等）です':playing?'再生開始の記録あり（setMediaKeys/ライセンス/appendBuffer）。音が出ない場合はメディア事象と鍵状態を見てください':hasR?'再生命令は届いています。エンジン側（形式判定・鍵・MSE）で止まっています':pf?'曲側で再生不可と判定されています（playable=false）。別の曲・別の場所での結果と合わせてください':actT?'サーバ側では有効化済み（active=true）ですが再生命令のpushが届いていません（dealer経路）':sess?'サーバ側でセッションは作られていますが、再生命令のpushが届いていません':wsc?'再接続・再送まで試しましたが有効化されません。「登録値」と「曲情報」の値が決め手です':(rb&&actF)?'再送後も有効化されていません（active=false）。サーバが転送・有効化を受け付けていません':ack?'命令は受理されていますが判定前の記録です。再生を押して30秒待ってから診断を開き直してください':'再生命令の記録がありません。再生ボタンを押した直後の診断か確認してください';}catch(e){r.verdict='判定失敗: '+e;}" +
+            "try{var E=r.emelog;var hasR=(E.indexOf('replace_state到達')>=0||E.indexOf('track-playback命令')>=0);var playing=(E.indexOf('setMediaKeys 成功')>=0||E.indexOf('ライセンス要求生成')>=0||E.indexOf('appendBuffer #')>=0);var pf=E.indexOf('曲情報 playable=false')>=0;var actT=E.indexOf('自端末active=true')>=0;var actF=(E.indexOf('自端末active=false')>=0||E.indexOf('active=空')>=0);var sess=E.indexOf('session=有')>=0;var rb=(E.indexOf('再命令後cluster')>=0||E.indexOf('再バインド後cluster')>=0||E.indexOf('再接続後cluster')>=0);var wsc=E.indexOf('WSを閉じます')>=0;var ack=(E.indexOf('最終段監視開始')>=0||E.indexOf('再バインド監視開始')>=0||E.indexOf('命令応答')>=0||E.indexOf('再命令開始')>=0);r.verdict=(E.indexOf('登録が拒否されました')>=0)?'スマホ登録が403で拒否されました。サーバが登録内容の整合性を検証しています。「v16 登録が拒否されました」の応答が決め手です':(E.indexOf('スマホ登録実験で再生命令が届きました')>=0)?'スマホ登録実験で再生命令が届きました。サーバ側の端末判定（computer登録）が壁でした':(E.indexOf('スマホ登録実験でも再生命令が届きませんでした')>=0)?'スマホ登録でも有効化されません。登録値以外の要因（通信の見え方等）です':playing?'再生開始の記録あり（setMediaKeys/ライセンス/appendBuffer）。音が出ない場合はメディア事象と鍵状態を見てください':hasR?'再生命令は届いています。エンジン側（形式判定・鍵・MSE）で止まっています':pf?'曲側で再生不可と判定されています（playable=false）。別の曲・別の場所での結果と合わせてください':actT?'サーバ側では有効化済み（active=true）ですが再生命令のpushが届いていません（dealer経路）':sess?'サーバ側でセッションは作られていますが、再生命令のpushが届いていません':wsc?'再接続・再送まで試しましたが有効化されません。「登録値」と「曲情報」の値が決め手です':(rb&&actF)?'再送後も有効化されていません（active=false）。サーバが転送・有効化を受け付けていません':ack?'命令は受理されていますが判定前の記録です。再生を押して30秒待ってから診断を開き直してください':'再生命令の記録がありません。再生ボタンを押した直後の診断か確認してください';}catch(e){r.verdict='判定失敗: '+e;}" +
             "try{var pv=document.createElement('video');var pms=new MediaSource();pv.src=URL.createObjectURL(pms);pms.addEventListener('sourceopen',function(){try{var psb=pms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');r.mseprobe='MSE開通・SourceBuffer追加成功';}catch(e){r.mseprobe='SourceBuffer追加失敗: '+e;}});setTimeout(function(){if(r.mseprobe==='確認中')r.mseprobe='sourceopenが来ない';},3000);}catch(e){r.mseprobe='MSE作成失敗: '+e;}" +
             "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
             "window.__narraRawProbe=(window.__narraRawProbe||0)+1;navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可(生)';window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}).catch(function(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);});}catch(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}" +
@@ -2440,6 +2443,150 @@ setInterval(function(){try{
   }else{
     if(ackAt>=0&&!clusterDone&&now()-ackAt>12000){clusterDone=true;clusterCheck('v15 スマホ登録後cluster');}
     if(ackAt>=0&&!flagCleared&&now()-ackAt>60000){flagCleared=true;try{sessionStorage.removeItem(FLAGKEY);}catch(e){}log('v15 スマホ登録実験でも再生命令が届きませんでした');}
+  }
+}catch(e){}},1000);
+}catch(e){}
+})();
+
+
+(function(){
+try{
+var L=window.__narraEmeLog=window.__narraEmeLog||[];
+var T0=(window.performance&&performance.now)?performance.now():0;
+function now(){return (window.performance&&performance.now)?performance.now():0;}
+function ts(){return 't=+'+Math.round(now()-T0)+'ms ';}
+function log(s){try{if(L.length<600)L.push(ts()+s);}catch(e){}}
+function h8(v){try{v=String(v||'');var h=0x811c9dc5;for(var i=0;i<v.length;i++){h^=v.charCodeAt(i);h=(h*0x01000193)>>>0;}var s=h.toString(16);while(s.length<8)s='0'+s;return s;}catch(e){return '????????';}}
+var FLAGKEY='narraStage3Smartphone';
+var stage3=false;try{stage3=sessionStorage.getItem(FLAGKEY)==='1';}catch(e){}
+log('v16記録開始 スマホ登録実験='+(stage3?'有効（送信時に書き換え）':'無効'));
+var ownDev='';var replaceSeen=false;var ackAt=-1;var wsClosedAt=-1;var pusherCount=0;var lastPusherAt=0;var clusterDone=false;var flagCleared=false;
+function hdrObj(h){var o={};try{if(!h)return o;if(typeof h.forEach==='function'){h.forEach(function(v,k){o[k]=v;});}else{for(var k in h){o[k]=h[k];}}}catch(e){}return o;}
+function originOf(u){try{var x=new URL(u,location.href);return x.origin;}catch(e){return 'https://gae2-spclient.spotify.com';}}
+var lastDevUrl='';var lastDevHeaders={};
+function clusterCheck(tag){try{
+  return OF(originOf(lastDevUrl)+'/connect-state/v1/cluster',{method:'GET',headers:lastDevHeaders,credentials:'include'}).then(function(r){
+    return r.clone().json().then(function(j){
+      var cl=(j&&j.cluster)?j.cluster:j;var ps=(cl&&cl.player_state)||{};var act=(cl&&cl.active_device_id)||'';
+      var devs=(cl&&cl.devices)||{};var ownType='?';try{var od=devs[ownDev];if(od)ownType=od.device_type||'?';}catch(e){}
+      log(tag+' status='+r.status+' 自端末active='+(ownDev?(act===ownDev?'true':'false'):'不明')+' 自端末type='+ownType+' paused='+ps.is_paused+' session='+(ps.playback_session_id?'有':'無')+' state_machine='+(ps.state_machine?('有 tracks='+((ps.state_machine.tracks||[]).length)):'無'));
+    }).catch(function(){log(tag+' 解析失敗 status='+r.status);});
+  }).catch(function(){log(tag+' 取得失敗');});
+}catch(e){return Promise.resolve();}}
+function safeSnippet(txt){
+  try{
+    var s=String(txt||'').slice(0,300);
+    s=s.replace(/[A-Za-z0-9_\-]{24,}/g,'*');
+    return s;
+  }catch(e){return '';}
+}
+function rewriteRegistration(bodyText){
+  try{
+    var j=JSON.parse(bodyText);var d=j&&j.device;if(!d)return null;
+    var metaKeys=d.metadata?Object.keys(d.metadata).join(','):'無';
+    var metaVals='';try{metaVals=Object.keys(d.metadata||{}).map(function(k){return k+'='+String(d.metadata[k]).slice(0,40);}).join(',');}catch(e){}
+    d.device_type='smartphone';
+    var pi=String(d.platform_identifier||'');
+    pi=pi.replace(/windows 10/i,'android 16').replace(/;desktop$/,';mobile');
+    if(pi.indexOf(';mobile')<0)pi=pi+';mobile';
+    d.platform_identifier=pi;
+    d.model='mobile_web_player';d.name='Mobile Web Player';
+    if(d.capabilities){
+      if(d.capabilities.manifest_formats){d.capabilities.manifest_formats=d.capabilities.manifest_formats.filter(function(f){return f!=='manifest_ids_video';});}
+      delete d.capabilities.video_playback;
+    }
+    log('v16 登録を送信時にスマホ型へ書き換え platform='+pi+' metadata=['+metaVals+']');
+    return JSON.stringify(j);
+  }catch(e){log('v16 登録書き換え失敗');return null;}
+}
+function rewriteClientToken(bodyText){
+  try{
+    var j=JSON.parse(bodyText);var changed=false;
+    function fix(o){
+      if(!o||typeof o!=='object')return;
+      if(o.device_type){o.device_type='smartphone';changed=true;}
+      if(o.os&&String(o.os).toLowerCase().indexOf('windows')>=0){o.os='android';changed=true;}
+      if(o.os_version&&String(o.os_version).indexOf('NT')>=0){o.os_version='16';changed=true;}
+      if(o.device_model!==undefined&&o.device_model!==null){o.device_model='';}
+      for(var k in o){if(o[k]&&typeof o[k]==='object')fix(o[k]);}
+    }
+    fix(j);
+    if(changed){log('v16 clienttokenのjs_sdkをスマホ型へ書き換え');return JSON.stringify(j);}
+    log('v16 clienttoken書き換え対象なし keys=['+Object.keys(j||{}).join(',')+']');
+    return null;
+  }catch(e){return null;}
+}
+var OF=window.fetch;
+if(OF){window.fetch=function(input,init){
+  var url='';var method='GET';var headers={};var body=null;
+  try{
+    if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
+    method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
+    headers=hdrObj((init&&init.headers)||(input&&input.headers));
+    if(init&&typeof init.body==='string'){body=init.body;}
+  }catch(e){}
+  var isDev=(method==='POST'&&url.indexOf('/track-playback/v1/devices')>=0&&url.indexOf('/state')<0);
+  var isCmd=(method==='POST'&&url.indexOf('/player/command/')>=0);
+  var isTr=(method==='POST'&&url.indexOf('/connect/transfer/')>=0);
+  var isCt=(method==='POST'&&url.indexOf('clienttoken')>=0);
+  function withBody(fn){if(body!=null){fn(body);}else if(input&&input.clone){input.clone().text().then(fn).catch(function(){});}}
+  if(isDev){lastDevUrl=url;lastDevHeaders=headers;withBody(function(t){try{var j=JSON.parse(t);if(j&&j.device&&j.device.device_id){ownDev=j.device.device_id;log('v16 自端末ID#'+h8(ownDev)+' metadataキー=['+Object.keys(j.device.metadata||{}).join(',')+']');}}catch(e){}});}
+  var args=arguments;
+  if(stage3&&body!=null&&(isDev||isCt||isCmd)){
+    try{
+      var nb=null;
+      if(isDev)nb=rewriteRegistration(body);
+      else if(isCt)nb=rewriteClientToken(body);
+      else if(isCmd){var cj=JSON.parse(body);if(cj&&cj.command&&cj.command.options&&cj.command.options.license&&cj.command.options.license!=='mft'){log('v16 命令のlicenseを書き換え '+cj.command.options.license+'→mft');cj.command.options.license='mft';nb=JSON.stringify(cj);}}
+      if(nb){var ni={};for(var k in (init||{}))ni[k]=init[k];ni.body=nb;args=[input,ni];}
+    }catch(e){}
+  }
+  var p=OF.apply(this,args);
+  try{
+    if(isDev&&p&&p.then){p.then(function(r){try{
+      if(r&&!r.ok){r.clone().text().then(function(tx){log('v16 登録が拒否されました status='+r.status+' 応答='+safeSnippet(tx));}).catch(function(){log('v16 登録が拒否されました status='+r.status);});}
+      else if(stage3){log('v16 スマホ登録実験 登録status='+(r?r.status:'?'));}
+    }catch(e){}}).catch(function(){});}
+    if((isCmd||isTr)&&p&&p.then){p.then(function(r){try{if(r&&r.ok&&ackAt<0){ackAt=now();log('v16 '+(isCmd?'command':'transfer')+'応答を記録');}}catch(e){}}).catch(function(){});}
+  }catch(e){}
+  return p;
+};}
+var OW=window.WebSocket;
+if(OW){
+  var NW=function(u,pr){
+    var ws=pr?new OW(u,pr):new OW(u);
+    try{
+      ws.addEventListener('message',function(ev){try{
+        var d=ev.data;if(typeof d!=='string')return;
+        var j=JSON.parse(d);var uri=(j&&j.uri)||'';
+        if(uri.indexOf('pusher/v1/connections')>=0){pusherCount++;lastPusherAt=now();log('v16 pusher接続#'+pusherCount);}
+        if(uri.indexOf('track-playback/v1/command')>=0){replaceSeen=true;log('v16 再生命令到達'+(stage3?' (スマホ登録実験中)':''));}
+      }catch(e){}});
+      ws.addEventListener('close',function(ev){if(wsClosedAt<0)wsClosedAt=now();log('v16 WS切断を検知 code='+(ev&&ev.code));});
+    }catch(e){}
+    return ws;
+  };
+  NW.prototype=OW.prototype;
+  NW.CONNECTING=OW.CONNECTING;NW.OPEN=OW.OPEN;NW.CLOSING=OW.CLOSING;NW.CLOSED=OW.CLOSED;
+  window.WebSocket=NW;
+}
+setInterval(function(){try{
+  if(replaceSeen){if(stage3&&!flagCleared){flagCleared=true;try{sessionStorage.removeItem(FLAGKEY);}catch(e){}log('v16 スマホ登録実験で再生命令が届きました');}return;}
+  if(!stage3){
+    if(wsClosedAt>=0&&pusherCount<2&&now()-wsClosedAt>25000){
+      try{sessionStorage.setItem(FLAGKEY,'1');}catch(e){}
+      log('v16 再接続が見えないため、スマホ登録実験へ切り替えてページを再読み込みします。再読み込み後に再生を押してください');
+      setTimeout(function(){try{location.reload();}catch(e){}},800);
+      wsClosedAt=-1;
+    }else if(pusherCount>=2&&lastPusherAt&&now()-lastPusherAt>35000){
+      try{sessionStorage.setItem(FLAGKEY,'1');}catch(e){}
+      log('v16 再接続・再送後も再生命令が来ないため、スマホ登録実験へ切り替えてページを再読み込みします。再読み込み後に再生を押してください');
+      setTimeout(function(){try{location.reload();}catch(e){}},800);
+      pusherCount=0;
+    }
+  }else{
+    if(ackAt>=0&&!clusterDone&&now()-ackAt>12000){clusterDone=true;clusterCheck('v16 スマホ登録後cluster');}
+    if(ackAt>=0&&!flagCleared&&now()-ackAt>60000){flagCleared=true;try{sessionStorage.removeItem(FLAGKEY);}catch(e){}log('v16 スマホ登録実験でも再生命令が届きませんでした');}
   }
 }catch(e){}},1000);
 }catch(e){}
