@@ -840,6 +840,7 @@ class MainActivity : ComponentActivity() {
             "r.tracked=(window.__narraMediaEls||[]).map(function(e){return e.tagName+' paused='+e.paused+' ready='+e.readyState+' net='+e.networkState+' t='+(e.currentTime||0).toFixed(1)+' err='+(e.error?e.error.code:'-')+' keys='+(e.mediaKeys?'有':'無')+' src='+(e.currentSrc||'').slice(0,50);}).join('\\n')||'なし';" +
             "window.__narraDiagProbe=true;r.codec=['audio/mp4;codecs=\"mp4a.40.2\"','audio/mp4;codecs=\"flac\"','audio/webm;codecs=\"opus\"','audio/mp4;codecs=\"ec-3\"'].map(function(t){return t.replace(/;.*/,'')+'/'+(t.match(/codecs=\"([^\"]+)/)||[])[1]+'='+(window.MediaSource&&MediaSource.isTypeSupported(t))}).join(' ');window.__narraDiagProbe=false;}catch(e){r.media='取得失敗: '+e;}" +
             "r.emelog=((window.__narraEmeLog||[]).join(' / '))||'なし';r.cmdreach=((r.emelog.indexOf('track-playback命令')>=0)?'replace_state到達あり':'replace_state到達なし')+' / '+((r.emelog.indexOf('cluster到達')>=0)?'cluster到達あり':'cluster到達なし');r.emestrict='確認中';r.mseprobe='確認中';" +
+            "try{var E=r.emelog;var hasR=(E.indexOf('replace_state到達')>=0||E.indexOf('track-playback命令')>=0);var playing=(E.indexOf('setMediaKeys 成功')>=0||E.indexOf('ライセンス要求生成')>=0||E.indexOf('appendBuffer #')>=0);var pf=E.indexOf('曲情報 playable=false')>=0;var actT=E.indexOf('自端末active=true')>=0;var actF=(E.indexOf('自端末active=false')>=0||E.indexOf('active=空')>=0);var sess=E.indexOf('session=有')>=0;var rb=(E.indexOf('再命令後cluster')>=0||E.indexOf('再バインド後cluster')>=0||E.indexOf('再接続後cluster')>=0);var wsc=E.indexOf('WSを閉じます')>=0;var ack=(E.indexOf('最終段監視開始')>=0||E.indexOf('再バインド監視開始')>=0||E.indexOf('命令応答')>=0||E.indexOf('再命令開始')>=0);r.verdict=playing?'再生開始の記録あり（setMediaKeys/ライセンス/appendBuffer）。音が出ない場合はメディア事象と鍵状態を見てください':hasR?'再生命令は届いています。エンジン側（形式判定・鍵・MSE）で止まっています':pf?'曲側で再生不可と判定されています（playable=false）。別の曲・別の場所での結果と合わせてください':actT?'サーバ側では有効化済み（active=true）ですが再生命令のpushが届いていません（dealer経路）':sess?'サーバ側でセッションは作られていますが、再生命令のpushが届いていません':wsc?'再接続・再送まで試しましたが有効化されません。「登録値」と「曲情報」の値が決め手です':(rb&&actF)?'再送後も有効化されていません（active=false）。サーバが転送・有効化を受け付けていません':ack?'命令は受理されていますが判定前の記録です。再生を押して30秒待ってから診断を開き直してください':'再生命令の記録がありません。再生ボタンを押した直後の診断か確認してください';}catch(e){r.verdict='判定失敗: '+e;}" +
             "try{var pv=document.createElement('video');var pms=new MediaSource();pv.src=URL.createObjectURL(pms);pms.addEventListener('sourceopen',function(){try{var psb=pms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');r.mseprobe='MSE開通・SourceBuffer追加成功';}catch(e){r.mseprobe='SourceBuffer追加失敗: '+e;}});setTimeout(function(){if(r.mseprobe==='確認中')r.mseprobe='sourceopenが来ない';},3000);}catch(e){r.mseprobe='MSE作成失敗: '+e;}" +
             "try{var scfg=[{initDataTypes:['cenc'],sessionTypes:['persistent-license'],persistentState:'required',distinctiveIdentifier:'required',audioCapabilities:[{contentType:'audio/mp4;codecs=\"mp4a.40.2\"',robustness:'SW_SECURE_CRYPTO'}],videoCapabilities:[{contentType:'video/mp4;codecs=\"avc1.42E01E\"',robustness:'HW_SECURE_ALL'}]}];" +
             "window.__narraRawProbe=(window.__narraRawProbe||0)+1;navigator.requestMediaKeySystemAccess('com.widevine.alpha',scfg).then(function(){r.emestrict='厳格条件でも可(生)';window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}).catch(function(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);});}catch(e){r.emestrict='厳格条件は不可(生): '+e;window.__narraRawProbe=Math.max(0,(window.__narraRawProbe||0)-1);}" +
@@ -866,7 +867,7 @@ class MainActivity : ComponentActivity() {
                     val str = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                     val o = org.json.JSONObject(str)
                     info = "UA: " + o.optString("ua") + "\nplatform: " + o.optString("platform") + "\nuserAgentData: " + o.optString("uad") +
-                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nMSEプローブ: " + o.optString("mseprobe", "不明") + "\nWorkerプローブ: " + o.optString("workerprobe", "不明") + "\nAudioWorkletプローブ: " + o.optString("workletprobe", "不明") + "\nHDCPプローブ: " + o.optString("hdcpprobe", "不明") + "\nSWプローブ: " + o.optString("swprobe", "不明") + "\n環境プローブ: " + o.optString("envprobe", "不明") + "\nWorker環境プローブ: " + o.optString("workerenvir", "不明") + "\n再生命令の到達: " + o.optString("cmdreach", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
+                        "\nタッチ点数: " + o.optString("touch") + "\n画面: " + o.optString("screen") + "\nDRM(Widevine): " + o.optString("eme", "不明") + "\nDRM厳格条件: " + o.optString("emestrict", "不明") + "\nMSEプローブ: " + o.optString("mseprobe", "不明") + "\nWorkerプローブ: " + o.optString("workerprobe", "不明") + "\nAudioWorkletプローブ: " + o.optString("workletprobe", "不明") + "\nHDCPプローブ: " + o.optString("hdcpprobe", "不明") + "\nSWプローブ: " + o.optString("swprobe", "不明") + "\n環境プローブ: " + o.optString("envprobe", "不明") + "\nWorker環境プローブ: " + o.optString("workerenvir", "不明") + "\n再生命令の到達: " + o.optString("cmdreach", "不明") + "\n判定: " + o.optString("verdict", "不明") + "\nEME交渉ログ: " + o.optString("emelog", "なし") +
                         "\n到達確認: " + o.optString("net") + "\nページの状態: " + o.optString("vis") + " / メディアセッション: " + o.optString("ms") + "\n再生できる形式: " + o.optString("codec") +
                         "\n音声・動画の要素:\n" + o.optString("media", "なし") +
                         "\n追跡中のメディア要素(DOM外含む):\n" + o.optString("tracked", "なし")
@@ -927,7 +928,8 @@ class MainActivity : ComponentActivity() {
         /** Spotify のデスクトップ版プレーヤーが要求する EME(Widevine)設定を、WebView が受け付けられる形に落として再試行する互換シム */
         private val SPOTIFY_ORIGINS = setOf("https://open.spotify.com")
 
-                private const val SPOTIFY_EME_JS_P1 = """
+        // SPOTIFY_EME_JS は JVM の文字列定数上限（UTF-8 65535バイト）を超えるため、3分割して結合する
+        private const val EME_PART1 = """
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
@@ -1498,8 +1500,6 @@ class MainActivity : ComponentActivity() {
                         }
                       }
                     }catch(e5){ info += ' JSONでない'; }
-"""
-        private const val SPOTIFY_EME_JS_P2 = """
                     log('melody応答 ' + info);
                   }).catch(function(){});
                 }catch(e){}
@@ -1541,6 +1541,9 @@ class MainActivity : ComponentActivity() {
     }catch(e){}
   }catch(e){}
 })();
+"""
+        private const val EME_PART2 = """
+
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
@@ -2008,8 +2011,6 @@ window.fetch=function(input,init){
     if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
     method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
     headers=hdrObj((init&&init.headers)||(input&&input.headers));
-"""
-        private const val SPOTIFY_EME_JS_P3 = """
     if(init&&typeof init.body==='string'){body=init.body;}
   }catch(e){}
   function store(kind,b){try{cap[kind]={url:url,method:method,headers:headers,body:(typeof b==='string'?b:null)};}catch(e){}}
@@ -2051,7 +2052,10 @@ if(OW){
   window.WebSocket=NW;
 }
 }catch(e){}
-})();(function(){
+})();
+"""
+        private const val EME_PART3 = """
+(function(){
 try{
 var L=window.__narraEmeLog=window.__narraEmeLog||[];
 var T0=(window.performance&&performance.now)?performance.now():0;
@@ -2168,8 +2172,160 @@ if(OW){
 }
 }catch(e){}
 })();
+(function(){
+try{
+var L=window.__narraEmeLog=window.__narraEmeLog||[];
+var T0=(window.performance&&performance.now)?performance.now():0;
+function now(){return (window.performance&&performance.now)?performance.now():0;}
+function ts(){return 't=+'+Math.round(now()-T0)+'ms ';}
+function log(s){try{if(L.length<500)L.push(ts()+s);}catch(e){}}
+function h8(v){try{v=String(v||'');var h=0x811c9dc5;for(var i=0;i<v.length;i++){h^=v.charCodeAt(i);h=(h*0x01000193)>>>0;}var s=h.toString(16);while(s.length<8)s='0'+s;return s;}catch(e){return '????????';}}
+log('v14記録開始');
+var cap={hobs:null,devices:null,state:null,command:null,transfer:null};
+var capAt={hobs:0,devices:0,state:0,command:0,transfer:0};
+var ownDev='';var dealerWs=null;var dealerPusherHash='';
+var replaceAt=0;var ackAt=-1;var closedOnce=false;var closeAt=0;var reconnectedAt=0;var resent=false;var busy=false;
+function hdrObj(h){var o={};try{if(!h)return o;if(typeof h.forEach==='function'){h.forEach(function(v,k){o[k]=v;});}else{for(var k in h){o[k]=h[k];}}}catch(e){}return o;}
+function originOf(u){try{var x=new URL(u,location.href);return x.origin;}catch(e){return 'https://gae2-spclient.spotify.com';}}
+function findConn(o,depth){try{if(!o||typeof o!=='object'||depth>4)return '';var ks=Object.keys(o);for(var i=0;i<ks.length;i++){var k=ks[i];if(k==='connection_id'&&typeof o[k]==='string'&&o[k])return o[k];}for(var j=0;j<ks.length;j++){var v=o[ks[j]];if(v&&typeof v==='object'){var r=findConn(v,depth+1);if(r)return r;}}}catch(e){}return '';}
+function capStatus(){return 'hobs='+(cap.hobs?'有':'無')+' devices='+(cap.devices?'有':'無')+' state='+(cap.state?'有':'無')+' command='+(cap.command?'有':'無')+' transfer='+(cap.transfer?'有':'無');}
+function freshId(){var s='';try{var a=new Uint8Array(16);(window.crypto&&crypto.getRandomValues)?crypto.getRandomValues(a):a.forEach(function(_,i){a[i]=Math.floor(Math.random()*256);});a.forEach(function(b){s+=('0'+b.toString(16)).slice(-2);});}catch(e){s='0123456789abcdef0123456789abcdef';}return s;}
+function clusterCheck(tag){try{
+  var base=cap.hobs?originOf(cap.hobs.url):'https://gae2-spclient.spotify.com';
+  var hd=cap.hobs?cap.hobs.headers:((cap.command&&cap.command.headers)||{});
+  return OF(base+'/connect-state/v1/cluster',{method:'GET',headers:hd,credentials:'include'}).then(function(r){
+    return r.clone().json().then(function(j){
+      var cl=(j&&j.cluster)?j.cluster:j;
+      var topKeys='';try{topKeys=Object.keys(j||{}).slice(0,8).join(',');}catch(e){}
+      var ps=(cl&&cl.player_state)||{};var devs=(cl&&cl.devices)||{};var n=0;for(var k in devs)n++;
+      var act=(cl&&cl.active_device_id)||'';
+      var own=ownDev||window.__narraDeviceId||'';
+      var isActive=own?(act===own?'true':'false'):'不明';
+      var sm=ps.state_machine||null;
+      log(tag+' status='+r.status+' topKeys=['+topKeys+'] devices='+n+' active=#'+h8(act)+' 自端末active='+isActive+' paused='+ps.is_paused+' session='+(ps.playback_session_id?'有':'無')+' state_machine='+(sm?('有 tracks='+((sm.tracks||[]).length)+' states='+((sm.states||[]).length)):'無'));
+    }).catch(function(){log(tag+' 解析失敗 status='+r.status);});
+  }).catch(function(){log(tag+' 取得失敗');});
+}catch(e){return Promise.resolve();}}
+function replayNewId(c,kind){try{
+  var b=c.body;
+  try{var j=JSON.parse(b);var nid=freshId();
+    if(kind==='command'&&j.command&&j.command.logging_params){j.command.logging_params.command_id=nid;}
+    if(kind==='transfer'){j.command_id=nid;}
+    b=JSON.stringify(j);
+  }catch(e){}
+  return OF(c.url,{method:c.method,headers:c.headers,body:b,credentials:'include'}).then(function(r){log('v14 再接続後'+kind+'再送(新ID) status='+r.status);}).catch(function(){log('v14 再接続後'+kind+'再送 失敗');});
+}catch(e){return Promise.resolve();}}
+function resendAfterReconnect(){
+  if(resent||busy||replaceAt)return;resent=true;busy=true;
+  log('v14 再接続後の再送を開始します 捕捉:'+capStatus());
+  var chain=Promise.resolve();
+  if(cap.transfer){chain=chain.then(function(){return replayNewId(cap.transfer,'transfer');});}
+  if(cap.command){chain=chain.then(function(){return replayNewId(cap.command,'command');});}
+  chain.then(function(){return clusterCheck('v14 再接続後cluster');}).then(function(){busy=false;}).catch(function(){busy=false;});
+}
+setInterval(function(){try{
+  if(replaceAt)return;
+  if(ackAt>=0&&!closedOnce&&now()-ackAt>20000){
+    closedOnce=true;closeAt=now();
+    if(dealerWs&&dealerWs.readyState===1){log('v14 最終段 dealer再接続を促すためWSを閉じます pusher#'+dealerPusherHash+' (応答後'+Math.round((now()-ackAt)/1000)+'秒 replace_stateなし)');try{dealerWs.close(4000,'narra-rebind');}catch(e){log('v14 WSclose失敗');}}
+    else{log('v14 最終段 dealer WSが開いていないためclose省略 readyState='+(dealerWs?dealerWs.readyState:'なし'));}
+    return;
+  }
+  if(closedOnce&&!reconnectedAt&&closeAt&&now()-closeAt>10000&&!resent){resent=true;log('v14 再接続が見えません。ページを再読み込みすると再登録されます');return;}
+  if(reconnectedAt&&!resent){
+    var rereg=(reconnectedAt>0&&capAt.hobs>=reconnectedAt&&capAt.devices>=reconnectedAt);
+    if(rereg||now()-reconnectedAt>5000){resendAfterReconnect();}
+  }
+}catch(e){}},1000);
+var OF=window.fetch;
+if(OF){window.fetch=function(input,init){
+  var url='';var method='GET';var headers={};var body=null;
+  try{
+    if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
+    method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
+    headers=hdrObj((init&&init.headers)||(input&&input.headers));
+    if(init&&typeof init.body==='string'){body=init.body;}
+  }catch(e){}
+  function store(kind,b){try{cap[kind]={url:url,method:method,headers:headers,body:(typeof b==='string'?b:null)};capAt[kind]=now();}catch(e){}}
+  function withBody(fn){if(body!=null){fn(body);}else if(input&&input.clone){input.clone().text().then(fn).catch(function(){});}}
+  try{
+    if(method==='PUT'&&url.indexOf('/connect-state/v1/devices/hobs_')>=0){withBody(function(t){store('hobs',t);try{
+      var j=JSON.parse(t);var di=(j&&j.device&&j.device.device_info)||{};
+      var diKeys='';try{diKeys=Object.keys(di).slice(0,12).join(',');}catch(e){}
+      var bc=findConn(j,0);var did=di.device_id||'';
+      log('v14 hobs本文 device_infoキー=['+diKeys+'] body接続='+(bc?('#'+h8(bc)):'無')+' device_id='+(did?('#'+h8(did)+' 自端末一致='+((ownDev&&did===ownDev)?'一致':'不一致')):'無'));
+      if(reconnectedAt>0&&capAt.hobs>=reconnectedAt)log('v14 再接続後の再登録を検知 (hobs)');
+    }catch(e){}});}
+    else if(method==='POST'&&url.indexOf('/track-playback/v1/devices')>=0&&url.indexOf('/state')<0){withBody(function(t){store('devices',t);try{var j=JSON.parse(t);if(j&&j.device&&j.device.device_id){ownDev=j.device.device_id;log('v14 自端末ID#'+h8(ownDev));}}catch(e){}});}
+    else if(method==='PUT'&&url.indexOf('/track-playback/v1/devices/')>=0&&url.indexOf('/state')>=0){withBody(function(t){store('state',t);});}
+    else if(method==='POST'&&url.indexOf('/connect/transfer/')>=0){withBody(function(t){store('transfer',t);});}
+    else if(method==='POST'&&url.indexOf('/player/command/')>=0){withBody(function(t){store('command',t);});}
+  }catch(e){}
+  var p=OF.apply(this,arguments);
+  try{
+    var isCmd=(url.indexOf('/player/command/')>=0);var isTr=(url.indexOf('/connect/transfer/')>=0);
+    var isCl=(method==='GET'&&url.indexOf('/connect-state/v1/cluster')>=0);
+    if(isCmd||isTr||isCl){
+      p.then(function(r){try{
+        if((isCmd||isTr)&&r&&r.ok&&!replaceAt&&ackAt<0){ackAt=now();log('v14 '+(isCmd?'command':'transfer')+'応答 最終段監視開始 捕捉:'+capStatus());}
+        if(isCl&&r){r.clone().json().then(function(j){
+          var cl=(j&&j.cluster)?j.cluster:j;var ps=(cl&&cl.player_state)||{};var act=(cl&&cl.active_device_id)||'';
+          var own=ownDev||window.__narraDeviceId||'';
+          var topKeys='';try{topKeys=Object.keys(j||{}).slice(0,8).join(',');}catch(e){}
+          log('v14 cluster取得 topKeys=['+topKeys+'] 自端末active='+(own?(act===own?'true':'false'):'不明')+' paused='+ps.is_paused+' session='+(ps.playback_session_id?'有':'無'));
+        }).catch(function(){});}
+      }catch(e){}}).catch(function(){});
+    }
+  }catch(e){}
+  return p;
+};}
+var OW=window.WebSocket;
+if(OW){
+  var sockN=0;
+  var NW=function(u,pr){
+    var ws=pr?new OW(u,pr):new OW(u);
+    var idx=++sockN;var sends=0;
+    try{
+      var host='?';var qkeys='';
+      try{var x=new URL(u,location.href);host=x.host;var qs=[];x.searchParams.forEach(function(v,k){qs.push(k);});qkeys=qs.join(',');}catch(e){}
+      log('v14 WS#'+idx+'接続開始 host='+host+' queryキー=['+qkeys+']');
+      var osend=ws.send.bind(ws);
+      ws.send=function(d){try{if(sends<20){sends++;var kind=typeof d;if(typeof d==='string'){try{var j=JSON.parse(d);kind='type='+(j.type||'?')+' uri種別='+String(j.uri||'').split('/').slice(0,3).join('/');}catch(e){kind='text len='+d.length;}}log('v14 WS#'+idx+'送信#'+sends+' '+kind);}}catch(e){}return osend(d);};
+      ws.addEventListener('open',function(){log('v14 WS#'+idx+' open');});
+      ws.addEventListener('message',function(ev){try{
+        var d=ev.data;if(typeof d!=='string')return;
+        var j=JSON.parse(d);var uri=(j&&j.uri)||'';
+        if(uri.indexOf('pusher/v1/connections')>=0){
+          dealerWs=ws;dealerPusherHash=h8((j.headers&&j.headers['Spotify-Connection-Id'])||'');
+          log('v14 WS#'+idx+' pusher接続ID#'+dealerPusherHash+(closedOnce?' (再接続後)':''));
+          if(closedOnce&&!reconnectedAt)reconnectedAt=now();
+          return;
+        }
+        if(uri.indexOf('track-playback/v1/command')>=0){replaceAt=now();log('v14 replace_state到達 type='+(j.type||'?'));return;}
+        if(uri.indexOf('connect-state/v1/cluster')>=0){log('v14 cluster push到達');return;}
+        if(uri){log('v14 WS#'+idx+'受信 uri種別='+uri.split('/').slice(0,4).join('/'));}
+      }catch(e){}});
+      ws.addEventListener('close',function(ev){log('v14 WS#'+idx+'切断 code='+(ev&&ev.code));});
+    }catch(e){}
+    return ws;
+  };
+  NW.prototype=OW.prototype;
+  NW.CONNECTING=OW.CONNECTING;NW.OPEN=OW.OPEN;NW.CLOSING=OW.CLOSING;NW.CLOSED=OW.CLOSED;
+  window.WebSocket=NW;
+}
+try{
+  if(document.requestStorageAccess){var orsa=document.requestStorageAccess.bind(document);document.requestStorageAccess=function(){log('v14 requestStorageAccess呼び出し');var r=orsa.apply(document,arguments);if(r&&r.then){r.then(function(){log('v14 requestStorageAccess 許可');}).catch(function(e){log('v14 requestStorageAccess 拒否');});}return r;};}
+  if(document.hasStorageAccess){var ohsa=document.hasStorageAccess.bind(document);document.hasStorageAccess=function(){var r=ohsa.apply(document,arguments);if(r&&r.then){r.then(function(v){log('v14 hasStorageAccess='+v);}).catch(function(){});}return r;};}
+  if(navigator.storage&&navigator.storage.persisted){navigator.storage.persisted().then(function(v){log('v14 storage.persisted='+v);}).catch(function(){});}
+}catch(e){}
+try{
+  var OWorker=window.Worker;
+  if(OWorker){var wn=0;var W14=function(url,opts){var w=new OWorker(url,opts);try{wn++;var us=String(url||'');var kind=us.indexOf('blob:')===0?'blob':us.split('?')[0].slice(-60);log('v14 Worker作成#'+wn+' '+kind+' type='+((opts&&opts.type)||'classic'));}catch(e){}return w;};W14.prototype=OWorker.prototype;window.Worker=W14;}
+}catch(e){}
+}catch(e){}
+})();
 """
-        private val SPOTIFY_EME_JS: String = listOf(SPOTIFY_EME_JS_P1,SPOTIFY_EME_JS_P2,SPOTIFY_EME_JS_P3).joinToString("\n")
+        private val SPOTIFY_EME_JS: String = listOf(EME_PART1, EME_PART2, EME_PART3).joinToString("")
 
         private const val DESKTOP_JS = """
 (function(){
