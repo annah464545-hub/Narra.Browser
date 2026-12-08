@@ -649,6 +649,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
+        wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
@@ -746,6 +747,13 @@ class MainActivity : ComponentActivity() {
                 val path0 = request.url.path ?: ""
                 if (listOf("connect-state", "track-playback", "widevine", "license", "playback", "command", "audio", "melody", "gabo", "token", "metadata", "storage-resolve", "apresolve", "dealer", "manifest", "keymaster").any { path0.contains(it) }) {
                     tab.consoleLog.add("R " + request.method + " " + h0 + path0.take(90))
+                }
+            }
+            // Spotify の広告の音声は、通信の段階で無音データに差し替える(早送りより速く広告が終わる)
+            if (Prefs.spotifyAdMode != 0 && !request.isForMainFrame) {
+                val ph = tab.pageHost ?: ""
+                if (ph == "spotify.com" || ph.endsWith(".spotify.com")) {
+                    try { SpotifyAdSilence.intercept(request)?.let { return it } } catch (_: Exception) { }
                 }
             }
             if (!Prefs.adBlock || request.isForMainFrame) return null
@@ -1115,11 +1123,13 @@ class MainActivity : ComponentActivity() {
         val wv = t.webView ?: return
         wv.evaluateJavascript("(window.__narraAdLog||['(記録がありません: Spotify のページを開き直してください)']).join('\\n')") { r ->
             val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (_: Exception) { r ?: "" }
-            val shown = if (text.length > 6000) "…\n" + text.takeLast(6000) else text
+            val nat = SpotifyAdSilence.logText()
+            val full = if (nat.isEmpty()) text else text + "\n--- アプリ側(無音への差し替え) ---\n" + nat
+            val shown = if (full.length > 6000) "…\n" + full.takeLast(6000) else full
             AlertDialog.Builder(this).setTitle("Spotify 広告スキップの記録(モード " + Prefs.spotifyAdMode + ")")
                 .setMessage(shown.ifEmpty { "(空)" })
                 .setPositiveButton("閉じる", null)
-                .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
+                .setNeutralButton("コピー") { _, _ -> copyText(full) }.show()
         }
     }
 

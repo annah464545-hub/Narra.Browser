@@ -116,6 +116,94 @@ try{
     log('状態 title='+String(DOC().title).slice(0,40)+' / 表示='+wt+' / 次へ無効='+btnDisabled(nextBtn())+' / 曲リンク='+(!!trackLink(w))+' / 長さ='+(isFinite(pm.duration)?pm.duration.toFixed(0):'?')+'秒');
   }
 
+  // ---- 広告の音声ファイルIDの収集(アプリ側が、その音声の通信を無音に差し替えるために使う) ----
+  var adIds=[], adKnown={}, adPending=false, adMsgs=0, adHits=0;
+  function remember(v){
+    if(typeof v!=='string' || v.length<16 || v.length>128 || /[^A-Za-z0-9_-]/.test(v) || adKnown[v]) return;
+    adKnown[v]=1; adIds.push(v); adPending=true; adHits++;
+    while(adIds.length>32){ delete adKnown[adIds.shift()]; }
+    log('広告のファイルIDを取得 '+v.slice(0,8)+'…('+v.length+'文字)');
+  }
+  function flushIds(){
+    if(!adPending) return;
+    adPending=false;
+    try{ if(typeof NarraSpotAd!=='undefined') NarraSpotAd.recAdIds(JSON.stringify(adIds)); }catch(e){}
+  }
+  function adFlag(v){
+    if(v===true) return true;
+    if(typeof v==='string'){ var u=v.toUpperCase(); return u==='AD' || u==='ADVERTISEMENT' || u==='TRUE'; }
+    return false;
+  }
+  function isAdObj(o){
+    var m=o.metadata;
+    var c=[o.content_type,o.contentType,o.type,o.is_ad,o.isAd];
+    if(m && typeof m==='object'){ c.push(m.content_type,m.contentType,m.is_ad,m.isAd,m.is_advertisement); }
+    for(var i=0;i<c.length;i++){ if(adFlag(c[i])) return true; }
+    return false;
+  }
+  var budget=0;
+  function walk(o,depth,inAd){
+    if(!o || typeof o!=='object' || depth>9 || budget--<=0) return;
+    if(Array.isArray(o)){ for(var i=0;i<o.length;i++) walk(o[i],depth+1,inAd); return; }
+    var ad=inAd || isAdObj(o);
+    for(var k in o){
+      var v=o[k];
+      if(ad && /file_?ids?(?![a-z])/i.test(k)){
+        if(typeof v==='string') remember(v);
+        else if(Array.isArray(v)){
+          for(var j=0;j<v.length;j++){
+            var e=v[j];
+            if(typeof e==='string') remember(e);
+            else if(e && typeof e==='object'){ remember(e.file_id); remember(e.fileId); remember(e.id); }
+          }
+        }
+      }
+      if(v && typeof v==='object') walk(v,depth+1,ad);
+    }
+  }
+  function inspectText(t){
+    if(typeof t!=='string' || t.length>6000000) return;
+    if(!/state_machine|stateMachine|is_ad|isAd|advertisement|"ad"/i.test(t)) return;
+    var p=null; try{ p=JSON.parse(t); }catch(e){ return; }
+    adMsgs++; budget=20000; walk(p,0,false); flushIds();
+  }
+  function inspectData(d){
+    try{
+      if(typeof d==='string') inspectText(d);
+      else if(typeof Blob==='function' && d instanceof Blob){ if(d.size<=6000000) d.text().then(inspectText).catch(function(){}); }
+      else if(typeof ArrayBuffer==='function' && d instanceof ArrayBuffer){ if(d.byteLength<=6000000) inspectText(new TextDecoder().decode(d)); }
+    }catch(e){}
+  }
+  try{
+    var of=window.fetch;
+    if(typeof of==='function'){
+      window.fetch=function(input){
+        var p=of.apply(this,arguments);
+        try{
+          var url=(typeof input==='string') ? input : ((input && input.url) || '');
+          if(/track-playback|connect-state|\/state|player\/v/.test(url)){
+            Promise.resolve(p).then(function(res){ try{ res.clone().text().then(inspectText).catch(function(){}); }catch(e){} }).catch(function(){});
+          }
+        }catch(e){}
+        return p;
+      };
+    }
+  }catch(e){}
+  try{
+    var NWS=window.WebSocket;
+    if(typeof NWS==='function' && !NWS.__nsAdWrapped){
+      var WW=function(u,pr){
+        var sk=(pr===undefined) ? new NWS(u) : new NWS(u,pr);
+        try{ sk.addEventListener('message',function(ev){ inspectData(ev.data); }); }catch(e){}
+        return sk;
+      };
+      WW.prototype=NWS.prototype;
+      WW.CONNECTING=NWS.CONNECTING; WW.OPEN=NWS.OPEN; WW.CLOSING=NWS.CLOSING; WW.CLOSED=NWS.CLOSED;
+      WW.__nsAdWrapped=true;
+      window.WebSocket=WW;
+    }
+  }catch(e){}
+
   // ---- 監視ループ ----
   var posN=0, negN=0, active=false, since=0, suppressed=false, count=0;
   function tick(){
@@ -150,8 +238,8 @@ try{
   ['playing','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
     try{ document.addEventListener(ev,function(){ try{ tick(); }catch(e){} },true); }catch(e){}
   });
-  window.__narraAdSkipState=function(){ return {mode:MODE, active:active, count:count, suppressed:suppressed}; };
-  log('広告スキップを開始 モード='+MODE+(window===window.top?' (本体フレーム)':' (子フレーム)'));
+  window.__narraAdSkipState=function(){ return {mode:MODE, active:active, count:count, suppressed:suppressed, adMsgs:adMsgs, adIds:adIds.length}; };
+  log('広告スキップを開始 モード='+MODE+(window===window.top?' (本体フレーム)':' (子フレーム)')+' / ID収集用ブリッジ='+(typeof NarraSpotAd!=='undefined'?'有':'無'));
 }catch(e){}
 })();
 """

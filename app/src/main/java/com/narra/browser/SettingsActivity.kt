@@ -142,12 +142,12 @@ class SettingsActivity : Activity() {
         header("Spotify(open.spotify.com)")
         val spLabels = arrayOf(
             "オフ",
-            "早送り(おすすめ): 広告を検知したら、音を消して16倍速で再生し、すぐ終わらせる",
-            "早送り+終端へ: さらに広告の最後の位置へ移動して、もっと早く終わらせる(実験的)",
-            "16倍速のみ: 音は消さずに16倍速で再生する(ミュートで不具合が出るとき用)"
+            "おすすめ: 広告の音声を無音に差し替え、取りこぼした広告は音を消して16倍速で早送り",
+            "無音への差し替え＋早送り＋広告の最後の位置へ移動(実験的)",
+            "無音への差し替え＋16倍速のみ(音は消さない。ミュートで不具合が出るとき用)"
         )
-        actionRow("広告の早送り(実験的)", spLabels[Prefs.spotifyAdMode.coerceIn(0, 3)]) {
-            AlertDialog.Builder(this).setTitle("Spotify の広告の早送り(変更後は Spotify のページを再読み込み)")
+        actionRow("広告のスキップ(実験的)", spLabels[Prefs.spotifyAdMode.coerceIn(0, 3)]) {
+            AlertDialog.Builder(this).setTitle("Spotify の広告のスキップ(変更後は Spotify のページを再読み込み)")
                 .setSingleChoiceItems(spLabels, Prefs.spotifyAdMode.coerceIn(0, 3)) { d, i -> Prefs.spotifyAdMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
@@ -186,7 +186,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.6.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.6.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {
