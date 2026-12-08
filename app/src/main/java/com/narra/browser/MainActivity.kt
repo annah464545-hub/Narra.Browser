@@ -671,6 +671,11 @@ class MainActivity : ComponentActivity() {
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
         } catch (_: Exception) { }
+        if (Prefs.spotifyAdMode != 0) {
+            try {
+                t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyAds.js(Prefs.spotifyAdMode), SpotifyAds.ORIGINS))
+            } catch (_: Exception) { }
+        }
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
         }
@@ -1085,6 +1090,7 @@ class MainActivity : ComponentActivity() {
             items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
             items.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
+            if (Prefs.spotifyAdMode != 0 && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) items.add("Spotify 広告スキップの記録を見る" to { showSpotifyAdLog(t) })
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
@@ -1101,6 +1107,19 @@ class MainActivity : ComponentActivity() {
         wv.evaluateJavascript("(function(){var v=document.querySelector('video.html5-main-video')||document.querySelector('video');return v?Math.floor(v.currentTime||0):0})()") { r ->
             val sec = r?.trim()?.toIntOrNull() ?: 0
             if (!YtNative.launch(this, wv, id, try { android.net.Uri.parse(url).getQueryParameter("list") } catch (_: Exception) { null }, sec)) toast("ネイティブ再生を準備中、または再生中です")
+        }
+    }
+
+    /** メニューから: Spotify の広告スキップの経過(検知・早送り・元に戻した時刻)を表示する */
+    private fun showSpotifyAdLog(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(window.__narraAdLog||['(記録がありません: Spotify のページを開き直してください)']).join('\\n')") { r ->
+            val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (_: Exception) { r ?: "" }
+            val shown = if (text.length > 6000) "…\n" + text.takeLast(6000) else text
+            AlertDialog.Builder(this).setTitle("Spotify 広告スキップの記録(モード " + Prefs.spotifyAdMode + ")")
+                .setMessage(shown.ifEmpty { "(空)" })
+                .setPositiveButton("閉じる", null)
+                .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
         }
     }
 

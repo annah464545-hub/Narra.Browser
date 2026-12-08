@@ -17,6 +17,7 @@ Narra.TV for Android の「サイトで見る」(WebView)の設定(DRM許可・U
   - リスト方式・自動切替・ブラウザ優先では、広告を出させないための要求の書き換えとして、uBlock 方式(広告なしの印)と AdGuard 方式(スマホ版: lactMilliseconds)を選べます(初期は両方)。PC 版のページでは、YouTube の改変検知の処理も無効化します
   - 動作の経過は、メニューの「YouTube の診断ログを見る」で確認できます
   - AdGuard のルールは、設定でオフにできます
+- Spotify の広告の早送り(設定の「Spotify」で選択): open.spotify.com で音声広告を検知したら、音を消して16倍速で再生し、すぐ終わらせます(広告が終わったら元に戻します)。「早送り+終端へ」(広告の最後の位置へ移動)と「16倍速のみ」(ミュートしない)も選べます。広告を見逃したり誤検知したりしたときは、メニューの「Spotify 広告スキップの記録を見る」で経過を確認できます。Spotify の利用規約は広告の回避を制限しているため、自己責任でお使いください
 - Widevine(DRM)の権限は https のサイトに許可(Rチャンネルなどの視聴用)
 
 ## できないこと
@@ -26,3 +27,10 @@ Narra.TV for Android の「サイトで見る」(WebView)の設定(DRM許可・U
 ## ビルド
 Narra.TV for Android と同じ方法です。このフォルダの中身を GitHub のリポジトリに置いて push すると、
 Actions が `Narra.Browser-<名前>.apk` を作ります(`v1.0.0` のようなタグを付けるとリリースにも載ります)。
+
+### 署名キー(GitHub Secrets)
+署名キーのファイルはリポジトリに置きません。リポジトリの Settings → Secrets and variables → Actions に、次の4つを登録します。
+- `KEYSTORE_B64`: キーストアファイル(.keystore / .jks)を Base64 にした文字列
+- `KEYSTORE_PASSWORD`: キーストアのパスワード
+- `KEY_ALIAS`: キーの別名(alias)
+- `KEY_PASSWORD`: キーのパスワード

@@ -11,15 +11,15 @@ android {
         applicationId = "com.narra.browser"
         minSdk = 29
         targetSdk = 35
-        versionCode = 159
-        versionName = "v1.5.9"
+        versionCode = 160
+        versionName = "v1.6.0"
     }
 
     signingConfigs {
         create("release") {
             storeFile = file("iptv.keystore")
             storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("KEY_ALIAS") ?: "narra"
+            keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "narra"
             keyPassword = System.getenv("KEY_PASSWORD") ?: ""
         }
     }

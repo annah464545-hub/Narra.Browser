@@ -46,6 +46,10 @@ object Prefs {
     var ytAdguard: Boolean
         get() = sp.getBoolean("yt_adguard", true)
         set(v) { sp.edit().putBoolean("yt_adguard", v).apply() }
+    /** Spotify の音声広告: 0=オフ / 1=検知したらミュート＋16倍速で早送り / 2=さらに広告の終端へシーク(実験的) / 3=16倍速のみ(ミュートしない) */
+    var spotifyAdMode: Int
+        get() = sp.getInt("spotify_ad_mode", 1)
+        set(v) { sp.edit().putInt("spotify_ad_mode", v).apply() }
     /** アプリの名前を伝えるヘッダ(X-Requested-With)を、サイトに送らない */
     var hideRequestedWith: Boolean
         get() = sp.getBoolean("hide_xrw", true)
