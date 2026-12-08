@@ -927,7 +927,7 @@ class MainActivity : ComponentActivity() {
         /** Spotify のデスクトップ版プレーヤーが要求する EME(Widevine)設定を、WebView が受け付けられる形に落として再試行する互換シム */
         private val SPOTIFY_ORIGINS = setOf("https://open.spotify.com")
 
-        private const val SPOTIFY_EME_JS = """
+                private const val SPOTIFY_EME_JS_P1 = """
 (function(){
   try{
     window.__narraEmeLog = window.__narraEmeLog || [];
@@ -1498,6 +1498,8 @@ class MainActivity : ComponentActivity() {
                         }
                       }
                     }catch(e5){ info += ' JSONでない'; }
+"""
+        private const val SPOTIFY_EME_JS_P2 = """
                     log('melody応答 ' + info);
                   }).catch(function(){});
                 }catch(e){}
@@ -2006,6 +2008,8 @@ window.fetch=function(input,init){
     if(typeof input==='string'){url=input;}else if(input&&input.url){url=input.url;}
     method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
     headers=hdrObj((init&&init.headers)||(input&&input.headers));
+"""
+        private const val SPOTIFY_EME_JS_P3 = """
     if(init&&typeof init.body==='string'){body=init.body;}
   }catch(e){}
   function store(kind,b){try{cap[kind]={url:url,method:method,headers:headers,body:(typeof b==='string'?b:null)};}catch(e){}}
@@ -2165,6 +2169,7 @@ if(OW){
 }catch(e){}
 })();
 """
+        private val SPOTIFY_EME_JS: String = listOf(SPOTIFY_EME_JS_P1,SPOTIFY_EME_JS_P2,SPOTIFY_EME_JS_P3).joinToString("\n")
 
         private const val DESKTOP_JS = """
 (function(){
