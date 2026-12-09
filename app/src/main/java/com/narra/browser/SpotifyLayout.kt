@@ -26,7 +26,11 @@ try{
   window.__narraVpW=function(){
     try{
       var a=screen.width, b=screen.height, mx=Math.max(a,b), mn=Math.min(a,b), land=false;
-      try{ land=window.matchMedia('(orientation: landscape)').matches; }catch(e){ land=a>b; }
+      // 向きは画面そのものの向きで決める(キーボードで表示領域が縮んだだけでは、横向き扱いにしない)
+      try{
+        var ot=(screen.orientation && screen.orientation.type) ? String(screen.orientation.type) : '';
+        land = ot ? (ot.indexOf('landscape')===0) : (a>b);
+      }catch(e){ land=a>b; }
       var w=@@WIDTH@@;
       if(land && mn>0) w=Math.round(w*mx/mn);
       return Math.min(1600,Math.max(360,w));
@@ -333,7 +337,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v9 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v10 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
