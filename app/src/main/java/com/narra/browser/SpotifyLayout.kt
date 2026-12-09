@@ -22,13 +22,26 @@ try{
   if(window.__narraSpLayout) return;
   window.__narraSpLayout=true;
   window.__narraViewportWidth=@@WIDTH@@;
+  window.__narraViewportLock=true;   // 拡大縮小を禁止(固定した下部の表示が、拡大でずれないように)
   var logs=window.__narraLayoutLog=window.__narraLayoutLog||[];
   function log(m){ try{ logs.push(m); if(logs.length>60) logs.shift(); }catch(e){} }
   var BAR_H=56;
   var CSS=[
     ':root{--narra-tab-h:'+BAR_H+'px;}',
+    'html,body{height:100% !important;overflow:hidden !important;overscroll-behavior:none !important;}',
     '#Desktop_LeftSidebar_Id,[data-testid="left-sidebar"],#Desktop_PanelContainer_Id{display:none !important;}',
-    '.Root__top-container{grid-template-columns:0px minmax(0,1fr) 0px !important;height:calc(100vh - var(--narra-tab-h) - env(safe-area-inset-bottom,0px)) !important;min-width:0 !important;}',
+    // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
+    '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px)) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
+    // ミニプレーヤー(再生バー): 角を丸くして、曲情報と操作ボタンだけを一行に並べる
+    '[data-testid="now-playing-bar"]{position:relative !important;height:64px !important;min-height:0 !important;margin:0 6px 6px 6px !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;}',
+    '.narra-row{display:flex !important;align-items:center !important;gap:6px !important;width:100% !important;max-width:none !important;height:100% !important;padding:0 8px !important;box-sizing:border-box !important;}',
+    '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;}',
+    '.narra-mid{flex:0 0 auto !important;width:auto !important;min-width:0 !important;max-width:none !important;}',
+    '.narra-right{display:none !important;}',
+    '.narra-mid [data-testid="playback-progressbar"]{display:none !important;}',
+    '.narra-mid [data-testid="control-button-shuffle"],.narra-mid [data-testid="control-button-repeat"],.narra-mid [aria-label*="shuffle" i],.narra-mid [aria-label*="repeat" i],.narra-mid [aria-label*="シャッフル"],.narra-mid [aria-label*="リピート"]{display:none !important;}',
+    '#narra-prog{position:absolute;left:10px;right:10px;bottom:3px;height:2px;background:#5a5a5a;border-radius:1px;pointer-events:none;}',
+    '#narra-prog i{display:block;height:100%;width:0;background:#fff;border-radius:1px;}',
     '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
     '#narra-tabbar button{flex:1;background:none;border:0;color:#b3b3b3;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;cursor:pointer;}',
     '#narra-tabbar button b{font-size:20px;font-weight:normal;line-height:1;}',
@@ -95,7 +108,7 @@ try{
     bar=mk('div',null,null); bar.id='narra-tabbar';
     var defs=[['home','<b>🏠</b>ホーム',function(){ go('/'); }],
               ['search','<b>🔍</b>検索',function(){ go('/search'); }],
-              ['lib','<b>📚</b>ライブラリ',function(){ go('/collection/playlists'); }],
+              ['lib','<b>📚</b>マイライブラリ',function(){ go('/collection/playlists'); }],
               ['more','<b>⋯</b>その他',function(){ toggleSheet(); }]];
     defs.forEach(function(d){
       var b=mk('button',null,d[1]); b.type='button';
@@ -124,6 +137,44 @@ try{
   }
   document.addEventListener('DOMContentLoaded',build);
   setInterval(function(){ try{ addStyle(); build(); markActive(); if(sheet && sheet.style.display==='block') status(); }catch(e){} },800);
+
+  // ---- ミニプレーヤーの整形(構造から左・中央・右を見つけて、目印の class を付ける) ----
+  function secs(t){
+    var a=String(t||'').trim().split(':'), n=0;
+    if(a.length<2 || a.length>3) return 0;
+    for(var i=0;i<a.length;i++){ var v=parseInt(a[i],10); if(isNaN(v)) return 0; n=n*60+v; }
+    return n;
+  }
+  var progEl=null;
+  function arrange(){
+    var npb=document.querySelector('[data-testid="now-playing-bar"]');
+    if(!npb) return;
+    var w=npb.querySelector('[data-testid="now-playing-widget"]');
+    var ctl=npb.querySelector('[data-testid="player-controls"]');
+    if(w && ctl && !npb.__narraArr){
+      var mid=ctl;
+      while(mid.parentElement && mid.parentElement!==npb && !mid.parentElement.contains(w)) mid=mid.parentElement;
+      var row=mid.parentElement;
+      if(row && row.contains(w)){
+        var left=w;
+        while(left.parentElement && left.parentElement!==row) left=left.parentElement;
+        if(left.parentElement===row && left!==mid){
+          npb.__narraArr=true;
+          row.classList.add('narra-row'); left.classList.add('narra-left'); mid.classList.add('narra-mid');
+          for(var i=0;i<row.children.length;i++){ var c=row.children[i]; if(c!==left && c!==mid) c.classList.add('narra-right'); }
+          log('ミニプレーヤーの構造を認識(子要素'+row.children.length+'個)');
+        }
+      }
+    }
+    if(!progEl || !npb.contains(progEl)){
+      progEl=document.createElement('div'); progEl.id='narra-prog'; progEl.innerHTML='<i></i>'; npb.appendChild(progEl);
+    }
+    var pos=npb.querySelector('[data-testid="playback-position"]'), dur=npb.querySelector('[data-testid="playback-duration"]');
+    var d=secs(dur && dur.textContent), pp=secs(pos && pos.textContent);
+    var fill=progEl.firstChild;
+    if(fill) fill.style.width=(d>0 ? Math.min(100,Math.max(0,pp/d*100)) : 0)+'%';
+  }
+  setInterval(function(){ try{ arrange(); }catch(e){} },500);
 
   // ---- 画面の構造の書き出し(CSS を合わせ直すための資料) ----
   window.__narraLayoutDump=function(){
