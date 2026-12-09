@@ -55,13 +55,18 @@ try{
     '.narra-mid [data-testid="playback-position"],.narra-mid [data-testid="playback-duration"]{display:none !important;}',
     '.narra-right{display:none !important;}',
     '.narra-mid [data-testid="playback-progressbar"]{display:none !important;}',
-    '#narra-prog{position:absolute;left:10px;right:10px;bottom:3px;height:2px;background:#5a5a5a;border-radius:1px;pointer-events:none;}',
+    '#narra-prog{position:absolute;left:10px;right:10px;bottom:3px;height:3px;background:#5a5a5a;border-radius:2px;pointer-events:auto;touch-action:none;}',
+    '#narra-prog::after{content:"";position:absolute;left:-10px;right:-10px;top:-16px;bottom:-8px;}',
     '#narra-prog i{display:block;height:100%;width:0;background:#fff;border-radius:1px;}',
     '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
     '#narra-tabbar button{flex:1;background:none;border:0;color:#b3b3b3;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;cursor:pointer;}',
     '#narra-tabbar button b{font-size:20px;font-weight:normal;line-height:1;}',
-    '#narra-tabbar button svg{width:26px;height:26px;display:block;}',
-    '#narra-tabbar button.on svg{stroke-width:2.6;}',
+    '#narra-tabbar button svg{width:26px;height:26px;display:block;fill:currentColor;}',
+    '#narra-tabbar .hm-a{display:none;}',
+    '#narra-tabbar button.on .hm-a{display:block;}',
+    '#narra-tabbar button.on .hm-i{display:none;}',
+    '#narra-tabbar button.on svg path{stroke:currentColor;stroke-width:.8px;}',
+    '#narra-tabbar button.on svg .hm-a{stroke:none;}',
     '#narra-tabbar button.on{color:#fff;}',
     '#narra-sheet{position:fixed;left:0;right:0;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));background:#181818;color:#fff;border-top:1px solid #333;z-index:2147483001;padding:12px 14px;display:none;font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box;}',
     '#narra-sheet .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}',
@@ -123,9 +128,9 @@ try{
     if(!document.body) return;
     if(bar && document.body.contains(bar)) return;
     bar=mk('div',null,null); bar.id='narra-tabbar';
-    var defs=[['home','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2.8 3.5 7.7V21H9.4v-6.3h5.2V21h5.9V7.7z"/></svg>ホーム',function(){ go('/'); }],
-              ['search','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.2"/><path d="M15.8 15.8 21.5 21.5"/></svg>検索',function(){ go('/search'); }],
-              ['lib','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3.5 3v18M9 3v18"/><path d="M14.2 4.3 20.5 6.4V21h-6.3z"/></svg>マイライブラリ',function(){ go('/collection/playlists'); }],
+    var defs=[['home','<svg viewBox="0 0 24 24" aria-hidden="true"><path class="hm-i" d="M12.5 3.247a1 1 0 0 0-1 0L4 7.577V20h4.5v-6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H20V7.577zm-2-1.732a3 3 0 0 1 3 0l7.5 4.33a2 2 0 0 1 1 1.732V21a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-6h-3v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.577a2 2 0 0 1 1-1.732z"/><path class="hm-a" d="M13.5 1.515a3 3 0 0 0-3 0L3 5.845a2 2 0 0 0-1 1.732V21a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-5h4v5a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V7.577a2 2 0 0 0-1-1.732z"/></svg>ホーム',function(){ go('/'); }],
+              ['search','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.533 1.27893C5.35215 1.27893 1.12598 5.41887 1.12598 10.5579C1.12598 15.697 5.35215 19.8369 10.533 19.8369C12.767 19.8369 14.8235 19.0671 16.4402 17.7794L20.7929 22.132C21.1834 22.5226 21.8166 22.5226 22.2071 22.132C22.5976 21.7415 22.5976 21.1083 22.2071 20.7178L17.8634 16.3741C19.1616 14.7849 19.94 12.7634 19.94 10.5579C19.94 5.41887 15.7138 1.27893 10.533 1.27893ZM3.12598 10.5579C3.12598 6.55226 6.42768 3.27893 10.533 3.27893C14.6383 3.27893 17.94 6.55226 17.94 10.5579C17.94 14.5636 14.6383 17.8369 10.533 17.8369C6.42768 17.8369 3.12598 14.5636 3.12598 10.5579Z"/></svg>検索',function(){ go('/search'); }],
+              ['lib','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 2.134a1 1 0 0 1 1 0l6 3.464a1 1 0 0 1 .5.866V21a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V3a1 1 0 0 1 .5-.866M16 4.732V20h4V7.041zM3 22a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1m6 0a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1"/></svg>マイライブラリ',function(){ go('/collection/playlists'); }],
               ['more','<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>その他',function(){ toggleSheet(); }]];
     defs.forEach(function(d){
       var b=mk('button',null,d[1]); b.type='button';
@@ -162,7 +167,12 @@ try{
     for(var i=0;i<a.length;i++){ var v=parseInt(a[i],10); if(isNaN(v)) return 0; n=n*60+v; }
     return n;
   }
-  var progEl=null;
+  var progEl=null, progDrag=false;
+  function progFrac(ev){
+    var r=progEl.getBoundingClientRect();
+    return r.width>0 ? Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)) : 0;
+  }
+  function progShow(f){ var fill=progEl && progEl.firstChild; if(fill) fill.style.width=(f*100)+'%'; }
   function arrange(){
     var npb=document.querySelector('[data-testid="now-playing-bar"]');
     if(!npb) return;
@@ -194,11 +204,25 @@ try{
     }
     if(!progEl || !npb.contains(progEl)){
       progEl=document.createElement('div'); progEl.id='narra-prog'; progEl.innerHTML='<i></i>'; npb.appendChild(progEl);
+      progEl.addEventListener('pointerdown',function(ev){
+        progDrag=true;
+        try{ progEl.setPointerCapture(ev.pointerId); }catch(x){}
+        progShow(progFrac(ev)); ev.preventDefault(); ev.stopPropagation();
+      });
+      progEl.addEventListener('pointermove',function(ev){ if(progDrag){ progShow(progFrac(ev)); ev.preventDefault(); } });
+      progEl.addEventListener('pointerup',function(ev){
+        if(!progDrag) return;
+        progDrag=false;
+        var f=progFrac(ev); progShow(f);
+        if(window.__narraSp && window.__narraSp.cmd) window.__narraSp.cmd('seek',f);
+        ev.preventDefault(); ev.stopPropagation();
+      });
+      progEl.addEventListener('pointercancel',function(){ progDrag=false; });
     }
     var pos=npb.querySelector('[data-testid="playback-position"]'), dur=npb.querySelector('[data-testid="playback-duration"]');
     var d=secs(dur && dur.textContent), pp=secs(pos && pos.textContent);
     var fill=progEl.firstChild;
-    if(fill) fill.style.width=(d>0 ? Math.min(100,Math.max(0,pp/d*100)) : 0)+'%';
+    if(fill && !progDrag) fill.style.width=(d>0 ? Math.min(100,Math.max(0,pp/d*100)) : 0)+'%';
   }
   // ---- 画面全体を、上バー・本体・再生バーの縦1列に作り直す(部品名に頼らず、共通の親を探す) ----
   function lca(a,b){ var p=a; while(p && !p.contains(b)) p=p.parentElement; return p; }
@@ -269,7 +293,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v7 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v8 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
