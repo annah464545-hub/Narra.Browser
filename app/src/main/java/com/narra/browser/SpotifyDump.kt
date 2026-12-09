@@ -50,9 +50,35 @@ try{
       if(!e){ out.push('(なし)'); return; }
       var r=e.getBoundingClientRect();
       out.push(sig(e)+' '+Math.round(r.left)+','+Math.round(r.top)+' '+Math.round(r.width)+'x'+Math.round(r.height));
+      out.push('子の数='+e.children.length+' html長='+e.innerHTML.length+' shadow='+(!!e.shadowRoot));
       walk(e,1);
       if(!e.children.length || (e.children.length===1 && !e.children[0].children.length)) out.push('(中身が空です。パネルを開いて数秒待ってから、もう一度実行してください)');
     });
+    // パネルの外に描画されている歌詞まわりの部品を、名前でページ全体から探す
+    var extra=document.querySelectorAll('[data-testid*="lyrics"],[data-testid*="npv"],[data-testid*="NPV"],[data-testid="cover-art-slot"],[data-testid="more-button"]');
+    out.push('=== testidに lyrics / npv を含む部品 ('+extra.length+'個) ===');
+    for(var x=0;x<extra.length && x<14;x++){
+      var ex=extra[x], chain=[], pp=ex;
+      while(pp && pp!==document.body && chain.length<12){ chain.unshift(sig(pp).slice(0,70)); pp=pp.parentElement; }
+      var rr=ex.getBoundingClientRect();
+      out.push('経路: '+chain.join(' > '));
+      out.push(sig(ex)+' '+Math.round(rr.left)+','+Math.round(rr.top)+' '+Math.round(rr.width)+'x'+Math.round(rr.height)+' 子'+ex.children.length);
+      walk(ex,1);
+    }
+    // 画面の下の方にある小さなアイコン(svg)の形を、そのまま書き出す(下のタブのアイコンを写し取るため)
+    out.push('=== 画面下部のアイコン(svg) ===');
+    var all=document.querySelectorAll('svg'), shown=0;
+    for(var m=0;m<all.length && shown<16;m++){
+      var sv=all[m], br=sv.getBoundingClientRect();
+      if(br.width<10 || br.width>64 || br.height>64) continue;
+      if(br.top<innerHeight*0.78 || br.top>innerHeight) continue;
+      var host=sv.closest('button,a,[role=button],[role=tab],li')||sv.parentElement;
+      var lb=host?((host.getAttribute('aria-label')||'')+' / '+String(host.textContent||'').trim().slice(0,14)):'';
+      out.push('--- '+Math.round(br.left)+','+Math.round(br.top)+' '+Math.round(br.width)+'x'+Math.round(br.height)+' ラベル='+lb+' 親='+(host?sig(host).slice(0,80):''));
+      out.push(sv.outerHTML.slice(0,2500));
+      shown++;
+    }
+    if(!shown) out.push('(画面の下の方に svg が見つかりません。ページを開いて、下のタブが見えている状態で実行してください)');
     return out.join('\n');
   };
 }catch(e){}

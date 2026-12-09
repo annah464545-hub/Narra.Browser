@@ -40,6 +40,7 @@ try{
     ':root{--narra-tab-h:'+BAR_H+'px;}',
     'html,body{height:100% !important;overflow:hidden !important;overscroll-behavior:none !important;}',
     '[data-testid="root"],#main{min-width:0 !important;}',
+    '#global-nav-bar,[data-testid="global-nav-bar"]{display:none !important;}',
     '[data-testid="overscroll-background"],main{max-height:100% !important;}',
     '#Desktop_LeftSidebar_Id,[data-testid="left-sidebar"],#Desktop_PanelContainer_Id,[data-testid="right-sidebar"],.Root__right-sidebar,.Root__nav-bar,.narra-hide{display:none !important;}',
     // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
@@ -59,6 +60,8 @@ try{
     '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
     '#narra-tabbar button{flex:1;background:none;border:0;color:#b3b3b3;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;cursor:pointer;}',
     '#narra-tabbar button b{font-size:20px;font-weight:normal;line-height:1;}',
+    '#narra-tabbar button svg{width:26px;height:26px;display:block;}',
+    '#narra-tabbar button.on svg{stroke-width:2.6;}',
     '#narra-tabbar button.on{color:#fff;}',
     '#narra-sheet{position:fixed;left:0;right:0;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));background:#181818;color:#fff;border-top:1px solid #333;z-index:2147483001;padding:12px 14px;display:none;font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box;}',
     '#narra-sheet .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}',
@@ -120,10 +123,10 @@ try{
     if(!document.body) return;
     if(bar && document.body.contains(bar)) return;
     bar=mk('div',null,null); bar.id='narra-tabbar';
-    var defs=[['home','<b>🏠</b>ホーム',function(){ go('/'); }],
-              ['search','<b>🔍</b>検索',function(){ go('/search'); }],
-              ['lib','<b>📚</b>マイライブラリ',function(){ go('/collection/playlists'); }],
-              ['more','<b>⋯</b>その他',function(){ toggleSheet(); }]];
+    var defs=[['home','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2.8 3.5 7.7V21H9.4v-6.3h5.2V21h5.9V7.7z"/></svg>ホーム',function(){ go('/'); }],
+              ['search','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.2"/><path d="M15.8 15.8 21.5 21.5"/></svg>検索',function(){ go('/search'); }],
+              ['lib','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3.5 3v18M9 3v18"/><path d="M14.2 4.3 20.5 6.4V21h-6.3z"/></svg>マイライブラリ',function(){ go('/collection/playlists'); }],
+              ['more','<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>その他',function(){ toggleSheet(); }]];
     defs.forEach(function(d){
       var b=mk('button',null,d[1]); b.type='button';
       b.addEventListener('click',function(ev){ ev.preventDefault(); if(d[0]!=='more') hideSheet(); d[2](); });
@@ -215,13 +218,14 @@ try{
     put(box,'width','auto'); put(box,'height','auto'); put(box,'min-width','0'); put(box,'max-width','none');
     put(box,'margin','0'); put(box,'display','grid'); put(box,'overflow','hidden');
     put(box,'grid-template-areas','none'); put(box,'grid-template-columns','minmax(0,1fr)');
-    put(box,'grid-template-rows',(gn?'auto ':'')+'minmax(0,1fr)');
-    var rowMain=gn?2:1;
+    put(box,'grid-template-rows','minmax(0,1fr)');
+    var rowMain=1;
     for(var k=0;k<box.children.length;k++){
       var c=box.children[k];
       if(c.id==='narra-tabbar' || c.id==='narra-sheet') continue;
       var row=0;
-      if(gn && c.contains(gn)) row=1; else if(mn && c.contains(mn)) row=rowMain;
+      if(gn && c.contains(gn) && !(mn && c.contains(mn))){ c.classList.add('narra-hide'); continue; }   // 上のバーは出さない
+      if(mn && c.contains(mn)) row=rowMain;
       if(row){
         put(c,'grid-area','auto'); put(c,'grid-column','1'); put(c,'grid-row',String(row));
         put(c,'min-width','0'); put(c,'min-height','0'); put(c,'width','auto'); put(c,'max-width','none');
@@ -265,7 +269,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v6 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v7 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
