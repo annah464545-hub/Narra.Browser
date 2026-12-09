@@ -40,17 +40,20 @@ try{
     ':root{--narra-tab-h:'+BAR_H+'px;}',
     'html,body{height:100% !important;overflow:hidden !important;overscroll-behavior:none !important;}',
     '[data-testid="root"],#main{min-width:0 !important;}',
+    '[data-testid="overscroll-background"],main{max-height:100% !important;}',
     '#Desktop_LeftSidebar_Id,[data-testid="left-sidebar"],#Desktop_PanelContainer_Id,[data-testid="right-sidebar"],.Root__right-sidebar,.Root__nav-bar,.narra-hide{display:none !important;}',
     // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
     '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px)) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
     // ミニプレーヤー(再生バー): 角を丸くして、曲情報と操作ボタンだけを一行に並べる
-    '[data-testid="now-playing-bar"]{position:relative !important;height:64px !important;min-height:0 !important;margin:0 6px 6px 6px !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;}',
+    '[data-testid="now-playing-bar"]{position:fixed !important;left:6px !important;right:6px !important;top:auto !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 6px) !important;width:auto !important;max-width:none !important;height:64px !important;min-height:0 !important;margin:0 !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;z-index:2147482000 !important;}',
     '.narra-row{display:flex !important;align-items:center !important;gap:6px !important;width:100% !important;max-width:none !important;height:100% !important;padding:0 8px !important;box-sizing:border-box !important;}',
-    '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;}',
-    '.narra-mid{flex:0 0 auto !important;width:auto !important;min-width:0 !important;max-width:none !important;}',
+    '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;overflow:hidden !important;}',
+    '.narra-left [data-testid^="now-playing-widget"]{width:100% !important;max-width:none !important;min-width:0 !important;}',
+    '.narra-mid{flex:0 0 auto !important;width:176px !important;min-width:176px !important;max-width:none !important;}',
+    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{width:100% !important;max-width:none !important;min-width:0 !important;display:flex !important;justify-content:center !important;align-items:center !important;gap:4px !important;}',
+    '.narra-mid [data-testid="playback-position"],.narra-mid [data-testid="playback-duration"]{display:none !important;}',
     '.narra-right{display:none !important;}',
     '.narra-mid [data-testid="playback-progressbar"]{display:none !important;}',
-    '.narra-mid [data-testid="control-button-shuffle"],.narra-mid [data-testid="control-button-repeat"],.narra-mid [aria-label*="shuffle" i],.narra-mid [aria-label*="repeat" i],.narra-mid [aria-label*="シャッフル"],.narra-mid [aria-label*="リピート"]{display:none !important;}',
     '#narra-prog{position:absolute;left:10px;right:10px;bottom:3px;height:2px;background:#5a5a5a;border-radius:1px;pointer-events:none;}',
     '#narra-prog i{display:block;height:100%;width:0;background:#fff;border-radius:1px;}',
     '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
@@ -193,27 +196,30 @@ try{
     var gn=document.querySelector('#global-nav-bar,[data-testid=\"global-nav-bar\"]');
     var mn=document.querySelector('main');
     var np=document.querySelector('[data-testid=\"now-playing-bar\"]');
-    var keys=[gn,mn,np].filter(function(x){ return x; });
+    var keys=[gn,mn].filter(function(x){ return x; });
     if(keys.length<2) return;
     var box=keys[0];
     for(var i=1;i<keys.length && box;i++) box=lca(box,keys[i]);
     if(!box || box===document.body || box===document.documentElement) return;
     put(box,'position','fixed'); put(box,'left','0'); put(box,'top','0'); put(box,'right','0');
-    put(box,'bottom','calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px))');
+    put(box,'bottom','calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px)');
     put(box,'width','auto'); put(box,'height','auto'); put(box,'min-width','0'); put(box,'max-width','none');
     put(box,'margin','0'); put(box,'display','grid'); put(box,'overflow','hidden');
     put(box,'grid-template-areas','none'); put(box,'grid-template-columns','minmax(0,1fr)');
-    put(box,'grid-template-rows',(gn?'auto ':'')+'minmax(0,1fr)'+(np?' auto':''));
-    var rowMain=gn?2:1, rowNp=gn?3:2;
+    put(box,'grid-template-rows',(gn?'auto ':'')+'minmax(0,1fr)');
+    var rowMain=gn?2:1;
     for(var k=0;k<box.children.length;k++){
       var c=box.children[k];
       if(c.id==='narra-tabbar' || c.id==='narra-sheet') continue;
       var row=0;
-      if(gn && c.contains(gn)) row=1; else if(mn && c.contains(mn)) row=rowMain; else if(np && c.contains(np)) row=rowNp;
+      if(gn && c.contains(gn)) row=1; else if(mn && c.contains(mn)) row=rowMain;
       if(row){
         put(c,'grid-area','auto'); put(c,'grid-column','1'); put(c,'grid-row',String(row));
         put(c,'min-width','0'); put(c,'min-height','0'); put(c,'width','auto'); put(c,'max-width','none');
+        put(c,'height','auto'); put(c,'max-height','100%'); put(c,'overflow','hidden');
         c.classList.remove('narra-hide');
+      } else if(np && c.contains(np)){
+        put(c,'display','contents');   // 再生バーを含む枠は、再生バーだけを残して場所を取らない
       } else {
         var pos=''; try{ pos=getComputedStyle(c).position; }catch(e){}
         if(pos!=='fixed' && pos!=='absolute' && !c.classList.contains('narra-hide')){
