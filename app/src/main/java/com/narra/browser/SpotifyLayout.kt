@@ -45,7 +45,7 @@ try{
     // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
     '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px)) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
     // ミニプレーヤー(再生バー): 角を丸くして、曲情報と操作ボタンだけを一行に並べる
-    '[data-testid="now-playing-bar"]{position:fixed !important;left:6px !important;right:6px !important;top:auto !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 6px) !important;width:auto !important;max-width:none !important;height:64px !important;min-height:0 !important;margin:0 !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;z-index:2147482000 !important;}',
+    '[data-testid="now-playing-bar"]{position:fixed !important;left:6px !important;right:6px !important;top:auto !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 6px) !important;width:auto !important;min-width:0 !important;max-width:none !important;height:64px !important;min-height:0 !important;margin:0 !important;box-sizing:border-box !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;z-index:2147482000 !important;}',
     '.narra-row{display:flex !important;align-items:center !important;gap:6px !important;width:100% !important;max-width:none !important;height:100% !important;padding:0 8px !important;box-sizing:border-box !important;}',
     '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;overflow:hidden !important;}',
     '.narra-left [data-testid^="now-playing-widget"]{width:100% !important;max-width:none !important;min-width:0 !important;}',
@@ -265,7 +265,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v5 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v6 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
