@@ -50,6 +50,16 @@ object Prefs {
     var spotifyAdMode: Int
         get() = sp.getInt("spotify_ad_mode", 1)
         set(v) { sp.edit().putInt("spotify_ad_mode", v).apply() }
+    /** Spotify の PC 表示を、スマホ向けのレイアウト(下部タブなど)にする(実験的) */
+    var spotifyLayout: Boolean
+        get() = sp.getBoolean("spotify_layout", false)
+        set(v) { sp.edit().putBoolean("spotify_layout", v).apply() }
+
+    /** Spotify 専用レイアウトの画面の幅(CSS ピクセル)。小さいほど文字が大きくなる */
+    var spotifyLayoutWidth: Int
+        get() = sp.getInt("spotify_layout_width", 600)
+        set(v) { sp.edit().putInt("spotify_layout_width", v).apply() }
+
     /** アプリの名前を伝えるヘッダ(X-Requested-With)を、サイトに送らない */
     var hideRequestedWith: Boolean
         get() = sp.getBoolean("hide_xrw", true)

@@ -152,6 +152,15 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("キャンセル", null).show()
         }
 
+        switchRow("Spotify 専用レイアウト(実験的)", "PC 表示の Spotify を、スマホ向けの見た目にします(左のサイドバーを隠し、画面下にタブとスリープタイマーを置きます)。PC 表示のときだけ働きます。変更後はページを再読み込みしてください", Prefs.spotifyLayout) { Prefs.spotifyLayout = it }
+        actionRow("専用レイアウトの画面の幅", "" + Prefs.spotifyLayoutWidth + " (小さいほど文字が大きくなります)") {
+            val ws = SpotifyLayout.WIDTHS
+            val labels = Array(ws.size) { i -> "" + ws[i] }
+            AlertDialog.Builder(this).setTitle("画面の幅(変更後は再読み込み)")
+                .setSingleChoiceItems(labels, ws.indexOf(Prefs.spotifyLayoutWidth).coerceAtLeast(0)) { d, i -> Prefs.spotifyLayoutWidth = ws[i]; d.dismiss(); build() }
+                .setNegativeButton("キャンセル", null).show()
+        }
+
         header("広告ブロックのフィルター")
         filterInfo = actionRow("フィルターを更新", filterText()) { updateFilters() }
 
@@ -186,7 +195,7 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.6.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        actionRow("Narra Browser", "バージョン 1.7.0 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

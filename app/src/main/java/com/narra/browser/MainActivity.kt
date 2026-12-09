@@ -677,6 +677,9 @@ class MainActivity : ComponentActivity() {
                 t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyAds.js(Prefs.spotifyAdMode), SpotifyAds.ORIGINS))
             } catch (_: Exception) { }
         }
+        if (t.desktop && Prefs.spotifyLayout) {
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(Prefs.spotifyLayoutWidth), SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
+        }
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
         }
@@ -1099,6 +1102,7 @@ class MainActivity : ComponentActivity() {
             items.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
             if (Prefs.spotifyAdMode != 0 && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) items.add("Spotify 広告スキップの記録を見る" to { showSpotifyAdLog(t) })
+            if (Prefs.spotifyLayout && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) items.add("Spotify 画面の構造をコピー" to { showSpotifyLayoutDump(t) })
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
@@ -1130,6 +1134,18 @@ class MainActivity : ComponentActivity() {
                 .setMessage(shown.ifEmpty { "(空)" })
                 .setPositiveButton("閉じる", null)
                 .setNeutralButton("コピー") { _, _ -> copyText(full) }.show()
+        }
+    }
+
+    /** メニューから: Spotify の画面の構造(部品名・位置・大きさ)を取り出す。専用レイアウトの CSS を合わせ直すための資料 */
+    private fun showSpotifyLayoutDump(t: BrowserTab) {
+        val wv = t.webView ?: return
+        wv.evaluateJavascript("(window.__narraLayoutDump?window.__narraLayoutDump():'(専用レイアウトのスクリプトが動いていません。PC 表示にして、ページを開き直してください)')") { r ->
+            val text = try { (org.json.JSONTokener(r).nextValue() as? String) ?: "" } catch (_: Exception) { r ?: "" }
+            AlertDialog.Builder(this).setTitle("Spotify 画面の構造")
+                .setMessage(if (text.length > 6000) text.take(6000) + "\n…(続きは、コピーに含まれます)" else text.ifEmpty { "(空)" })
+                .setPositiveButton("閉じる", null)
+                .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
         }
     }
 
@@ -3298,7 +3314,7 @@ try{
   function fix(){
     var m=document.querySelector('meta[name=viewport]');
     if(!m){ if(!document.head) return; m=document.createElement('meta'); m.setAttribute('name','viewport'); document.head.appendChild(m); }
-    if(m.getAttribute('content')!=='width=1280') m.setAttribute('content','width=1280');
+    var W='width='+(window.__narraViewportWidth||1280); if(m.getAttribute('content')!==W) m.setAttribute('content',W);
   }
   var mo=new MutationObserver(fix);
   mo.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
