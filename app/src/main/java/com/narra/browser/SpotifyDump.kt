@@ -23,7 +23,7 @@ try{
     return n;
   }
   window.__narraSpDump=function(){
-    var out=[], MAX=450;
+    var out=[], MAX=650;
     function walk(e,depth){
       if(out.length>=MAX || depth>16) return;
       var kids=[], i;
@@ -31,7 +31,9 @@ try{
       var j=0;
       while(j<kids.length && out.length<MAX){
         var k=kids[j], sg=sig(k), run=1;
+        // 同じ見た目の部品が6個以上並ぶとき(曲の一覧など)だけ、まとめる。少ないときは全部書き出す
         while(j+run<kids.length && sig(kids[j+run])===sg) run++;
+        if(run<6){ run=1; }
         var r=k.getBoundingClientRect(), tl=textLen(k);
         var pad='';
         for(var d=0;d<depth;d++) pad+=' ';
@@ -49,6 +51,7 @@ try{
       var r=e.getBoundingClientRect();
       out.push(sig(e)+' '+Math.round(r.left)+','+Math.round(r.top)+' '+Math.round(r.width)+'x'+Math.round(r.height));
       walk(e,1);
+      if(!e.children.length || (e.children.length===1 && !e.children[0].children.length)) out.push('(中身が空です。パネルを開いて数秒待ってから、もう一度実行してください)');
     });
     return out.join('\n');
   };
