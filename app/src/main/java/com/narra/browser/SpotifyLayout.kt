@@ -37,7 +37,11 @@ try{
   function log(m){ try{ logs.push(m); if(logs.length>60) logs.shift(); }catch(e){} }
   var BAR_H=56;
   var CSS=[
-    ':root{--narra-tab-h:'+BAR_H+'px;}',
+    ':root{--narra-tab-h:'+BAR_H+'px;--narra-top-h:0px;}',
+    '#narra-search{position:fixed;left:0;right:0;top:0;height:56px;display:none;align-items:center;padding:0 12px;background:#121212;z-index:2147480000;box-sizing:border-box;}',
+    '#narra-search .pill{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:20px;background:#2a2a2a;color:#b3b3b3;}',
+    '#narra-search svg{width:20px;height:20px;fill:currentColor;flex:none;}',
+    '#narra-search input{flex:1;min-width:0;height:100%;border:0;outline:none;background:transparent;color:#fff;font-size:16px;}',
     'html,body{height:100% !important;overflow:hidden !important;overscroll-behavior:none !important;}',
     '[data-testid="root"],#main{min-width:0 !important;}',
     '#global-nav-bar,[data-testid="global-nav-bar"]{display:none !important;}',
@@ -66,7 +70,10 @@ try{
     '#narra-tabbar button.on .hm-a{display:block;}',
     '#narra-tabbar button.on .hm-i{display:none;}',
     '#narra-tabbar button.on svg path{stroke:currentColor;stroke-width:.8px;}',
-    '#narra-tabbar button.on svg .hm-a{stroke:none;}',
+    '#narra-tabbar button.on svg .hm-a,#narra-tabbar button.on svg .sr-a{stroke:none;}',
+    '#narra-tabbar .sr-a{display:none;}',
+    '#narra-tabbar button.on .sr-a{display:block;}',
+    '#narra-tabbar button.on .sr-i{display:none;}',
     '#narra-tabbar button.on{color:#fff;}',
     '#narra-sheet{position:fixed;left:0;right:0;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));background:#181818;color:#fff;border-top:1px solid #333;z-index:2147483001;padding:12px 14px;display:none;font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box;}',
     '#narra-sheet .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}',
@@ -129,7 +136,7 @@ try{
     if(bar && document.body.contains(bar)) return;
     bar=mk('div',null,null); bar.id='narra-tabbar';
     var defs=[['home','<svg viewBox="0 0 24 24" aria-hidden="true"><path class="hm-i" d="M12.5 3.247a1 1 0 0 0-1 0L4 7.577V20h4.5v-6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H20V7.577zm-2-1.732a3 3 0 0 1 3 0l7.5 4.33a2 2 0 0 1 1 1.732V21a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-6h-3v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.577a2 2 0 0 1 1-1.732z"/><path class="hm-a" d="M13.5 1.515a3 3 0 0 0-3 0L3 5.845a2 2 0 0 0-1 1.732V21a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-5h4v5a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V7.577a2 2 0 0 0-1-1.732z"/></svg>ホーム',function(){ go('/'); }],
-              ['search','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.533 1.27893C5.35215 1.27893 1.12598 5.41887 1.12598 10.5579C1.12598 15.697 5.35215 19.8369 10.533 19.8369C12.767 19.8369 14.8235 19.0671 16.4402 17.7794L20.7929 22.132C21.1834 22.5226 21.8166 22.5226 22.2071 22.132C22.5976 21.7415 22.5976 21.1083 22.2071 20.7178L17.8634 16.3741C19.1616 14.7849 19.94 12.7634 19.94 10.5579C19.94 5.41887 15.7138 1.27893 10.533 1.27893ZM3.12598 10.5579C3.12598 6.55226 6.42768 3.27893 10.533 3.27893C14.6383 3.27893 17.94 6.55226 17.94 10.5579C17.94 14.5636 14.6383 17.8369 10.533 17.8369C6.42768 17.8369 3.12598 14.5636 3.12598 10.5579Z"/></svg>検索',function(){ go('/search'); }],
+              ['search','<svg viewBox="0 0 24 24" aria-hidden="true"><path class="sr-i" d="M10.533 1.27893C5.35215 1.27893 1.12598 5.41887 1.12598 10.5579C1.12598 15.697 5.35215 19.8369 10.533 19.8369C12.767 19.8369 14.8235 19.0671 16.4402 17.7794L20.7929 22.132C21.1834 22.5226 21.8166 22.5226 22.2071 22.132C22.5976 21.7415 22.5976 21.1083 22.2071 20.7178L17.8634 16.3741C19.1616 14.7849 19.94 12.7634 19.94 10.5579C19.94 5.41887 15.7138 1.27893 10.533 1.27893ZM3.12598 10.5579C3.12598 6.55226 6.42768 3.27893 10.533 3.27893C14.6383 3.27893 17.94 6.55226 17.94 10.5579C17.94 14.5636 14.6383 17.8369 10.533 17.8369C6.42768 17.8369 3.12598 14.5636 3.12598 10.5579Z"/><path class="sr-a" d="M15.356 10.558c0 2.623-2.16 4.75-4.823 4.75s-4.824-2.127-4.824-4.75 2.16-4.75 4.824-4.75 4.823 2.127 4.823 4.75"/><path class="sr-a" d="M1.126 10.558c0-5.14 4.226-9.28 9.407-9.28 5.18 0 9.407 4.14 9.407 9.28a9.16 9.16 0 0 1-2.077 5.816l4.344 4.344a1 1 0 0 1-1.414 1.414l-4.353-4.353a9.45 9.45 0 0 1-5.907 2.058c-5.18 0-9.407-4.14-9.407-9.28zm9.407-7.28c-4.105 0-7.407 3.274-7.407 7.28s3.302 7.279 7.407 7.279 7.407-3.273 7.407-7.28c0-4.005-3.302-7.278-7.407-7.278z"/></svg>検索',function(){ go('/search'); }],
               ['lib','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 2.134a1 1 0 0 1 1 0l6 3.464a1 1 0 0 1 .5.866V21a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V3a1 1 0 0 1 .5-.866M16 4.732V20h4V7.041zM3 22a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1m6 0a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1"/></svg>マイライブラリ',function(){ go('/collection/playlists'); }],
               ['more','<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>その他',function(){ toggleSheet(); }]];
     defs.forEach(function(d){
@@ -152,13 +159,46 @@ try{
   }
   function toggleSheet(){ if(sheet) sheet.style.display=(sheet.style.display==='block')?'none':'block'; status(); }
   function hideSheet(){ if(sheet) sheet.style.display='none'; }
+  function barePath(){
+    var p=location.pathname||'/';
+    if(p.indexOf('/intl-')===0){ var i=p.indexOf('/',1); p=(i>0)?p.substring(i):'/'; }
+    return p;
+  }
+  var srBox=null, srInp=null, srT=null;
+  function doSearch(){
+    var q=srInp.value.trim();
+    go(q ? '/search/'+encodeURIComponent(q) : '/search');
+  }
+  function buildSearch(){
+    if(!document.body) return;
+    if(srBox && document.body.contains(srBox)) return;
+    srBox=document.createElement('div'); srBox.id='narra-search';
+    var pill=document.createElement('div'); pill.className='pill';
+    pill.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.533 1.27893C5.35215 1.27893 1.12598 5.41887 1.12598 10.5579C1.12598 15.697 5.35215 19.8369 10.533 19.8369C12.767 19.8369 14.8235 19.0671 16.4402 17.7794L20.7929 22.132C21.1834 22.5226 21.8166 22.5226 22.2071 22.132C22.5976 21.7415 22.5976 21.1083 22.2071 20.7178L17.8634 16.3741C19.1616 14.7849 19.94 12.7634 19.94 10.5579C19.94 5.41887 15.7138 1.27893 10.533 1.27893ZM3.12598 10.5579C3.12598 6.55226 6.42768 3.27893 10.533 3.27893C14.6383 3.27893 17.94 6.55226 17.94 10.5579C17.94 14.5636 14.6383 17.8369 10.533 17.8369C6.42768 17.8369 3.12598 14.5636 3.12598 10.5579Z"/></svg>';
+    srInp=document.createElement('input');
+    srInp.type='search'; srInp.placeholder='何を再生したいですか？'; srInp.autocomplete='off';
+    srInp.setAttribute('enterkeyhint','search');
+    pill.appendChild(srInp); srBox.appendChild(pill); document.body.appendChild(srBox);
+    srInp.addEventListener('input',function(){ clearTimeout(srT); srT=setTimeout(doSearch,450); });
+    srInp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ clearTimeout(srT); doSearch(); srInp.blur(); } });
+  }
+  function syncSearch(){
+    var on=barePath().indexOf('/search')===0;
+    if(srBox) srBox.style.display=on?'flex':'none';
+    document.documentElement.style.setProperty('--narra-top-h',on?'56px':'0px');
+    if(on && srInp && document.activeElement!==srInp){
+      var p=barePath(), seg=(p.indexOf('/search/')===0)?p.substring(8).split('/')[0]:'', v=seg;
+      try{ v=decodeURIComponent(seg); }catch(e){}
+      if(srInp.value!==v) srInp.value=v;
+    }
+  }
   function markActive(){
-    var p=location.pathname||'/', k='home';
+    var p=barePath(), k='home';
     if(p.indexOf('/search')===0) k='search'; else if(p.indexOf('/collection')===0) k='lib';
     for(var n in btns){ btns[n].className=(n===k)?'on':''; }
   }
   document.addEventListener('DOMContentLoaded',build);
-  setInterval(function(){ try{ addStyle(); build(); markActive(); if(sheet && sheet.style.display==='block') status(); }catch(e){} },800);
+  setInterval(function(){ try{ addStyle(); build(); buildSearch(); syncSearch(); markActive(); if(sheet && sheet.style.display==='block') status(); }catch(e){} },800);
 
   // ---- ミニプレーヤーの整形(構造から左・中央・右を見つけて、目印の class を付ける) ----
   function secs(t){
@@ -237,7 +277,7 @@ try{
     var box=keys[0];
     for(var i=1;i<keys.length && box;i++) box=lca(box,keys[i]);
     if(!box || box===document.body || box===document.documentElement) return;
-    put(box,'position','fixed'); put(box,'left','0'); put(box,'top','0'); put(box,'right','0');
+    put(box,'position','fixed'); put(box,'left','0'); put(box,'top','var(--narra-top-h,0px)'); put(box,'right','0');
     put(box,'bottom','calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px)');
     put(box,'width','auto'); put(box,'height','auto'); put(box,'min-width','0'); put(box,'max-width','none');
     put(box,'margin','0'); put(box,'display','grid'); put(box,'overflow','hidden');
@@ -293,7 +333,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v8 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v9 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
