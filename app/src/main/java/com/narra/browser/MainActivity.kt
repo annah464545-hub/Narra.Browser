@@ -3314,12 +3314,15 @@ try{
   function fix(){
     var m=document.querySelector('meta[name=viewport]');
     if(!m){ if(!document.head) return; m=document.createElement('meta'); m.setAttribute('name','viewport'); document.head.appendChild(m); }
-    var W='width='+(window.__narraViewportWidth||1280)+(window.__narraViewportLock?',user-scalable=no':''); if(m.getAttribute('content')!==W) m.setAttribute('content',W);
+    var vw=(window.__narraVpW?window.__narraVpW():(window.__narraViewportWidth||1280));
+    var W='width='+vw+(window.__narraViewportLock?',user-scalable=no':''); if(m.getAttribute('content')!==W) m.setAttribute('content',W);
   }
   var mo=new MutationObserver(fix);
   mo.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
   document.addEventListener('DOMContentLoaded',fix);
   window.addEventListener('load',function(){ fix(); setTimeout(function(){ mo.disconnect(); },3000); });
+  window.addEventListener('orientationchange',function(){ setTimeout(fix,200); setTimeout(fix,800); });
+  window.addEventListener('resize',function(){ fix(); });
 }catch(e){}
 })();
 """

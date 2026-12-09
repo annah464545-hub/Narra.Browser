@@ -22,6 +22,16 @@ try{
   if(window.__narraSpLayout) return;
   window.__narraSpLayout=true;
   window.__narraViewportWidth=@@WIDTH@@;
+  // 横向きでは、縦向きと同じ拡大率になるように CSS 幅を広げる(高さが足りなくなるのを防ぐ)
+  window.__narraVpW=function(){
+    try{
+      var a=screen.width, b=screen.height, mx=Math.max(a,b), mn=Math.min(a,b), land=false;
+      try{ land=window.matchMedia('(orientation: landscape)').matches; }catch(e){ land=a>b; }
+      var w=@@WIDTH@@;
+      if(land && mn>0) w=Math.round(w*mx/mn);
+      return Math.min(1600,Math.max(360,w));
+    }catch(e){ return @@WIDTH@@; }
+  };
   window.__narraViewportLock=true;   // 拡大縮小を禁止(固定した下部の表示が、拡大でずれないように)
   var logs=window.__narraLayoutLog=window.__narraLayoutLog||[];
   function log(m){ try{ logs.push(m); if(logs.length>60) logs.shift(); }catch(e){} }
@@ -29,7 +39,7 @@ try{
   var CSS=[
     ':root{--narra-tab-h:'+BAR_H+'px;}',
     'html,body{height:100% !important;overflow:hidden !important;overscroll-behavior:none !important;}',
-    '#Desktop_LeftSidebar_Id,[data-testid="left-sidebar"],#Desktop_PanelContainer_Id{display:none !important;}',
+    '#Desktop_LeftSidebar_Id,[data-testid="left-sidebar"],#Desktop_PanelContainer_Id,[data-testid="right-sidebar"],.Root__right-sidebar,.Root__nav-bar,.narra-hide{display:none !important;}',
     // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
     '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px)) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
     // ミニプレーヤー(再生バー): 角を丸くして、曲情報と操作ボタンだけを一行に並べる
@@ -174,7 +184,68 @@ try{
     var fill=progEl.firstChild;
     if(fill) fill.style.width=(d>0 ? Math.min(100,Math.max(0,pp/d*100)) : 0)+'%';
   }
-  setInterval(function(){ try{ arrange(); }catch(e){} },500);
+  // ---- 画面全体の格子(グリッド)を、実際の構造から1列に作り直す ----
+  function areaOf(el){
+    try{ var a=getComputedStyle(el).gridArea||''; return a.split('/')[0].trim(); }catch(e){ return ''; }
+  }
+  function isHiddenName(n){
+    n=String(n||'').toLowerCase();
+    if(!n || n==='.' || n==='auto') return false;
+    if(n.indexOf('main')>=0 || n.indexOf('now-playing')>=0 || n.indexOf('nowplaying')>=0 || n.indexOf('global')>=0 || n.indexOf('top')>=0) return false;
+    return n.indexOf('left')>=0 || n.indexOf('right')>=0 || n.indexOf('sidebar')>=0 || n.indexOf('panel')>=0 || n.indexOf('nav')>=0;
+  }
+  function fixGrid(){
+    var root=document.querySelector('.Root__top-container');
+    if(!root) return;
+    if(!root.__narraAreas){
+      var cs0=getComputedStyle(root);
+      root.__narraAreas=cs0.gridTemplateAreas||'none';
+      log('元の grid-template-areas='+String(root.__narraAreas).slice(0,160));
+    }
+    var src=String(root.__narraAreas);
+    var parts=src.split('"'), rows=[];
+    for(var i=1;i<parts.length;i+=2) rows.push(parts[i].split(' ').filter(function(x){ return x; }));
+    if(rows.length){
+      var out=[], tmpl=[], last='', hasMain=false;
+      rows.forEach(function(r){
+        var names=[];
+        r.forEach(function(n){ if(!isHiddenName(n) && n!=='.' && names.indexOf(n)<0) names.push(n); });
+        if(!names.length) return;
+        var nm=names[0];
+        if(nm===last) return;
+        last=nm; out.push('"'+nm+'"');
+        if(nm.toLowerCase().indexOf('main')>=0){ tmpl.push('minmax(0,1fr)'); hasMain=true; } else tmpl.push('auto');
+      });
+      if(hasMain){
+        root.style.setProperty('grid-template-areas',out.join(' '),'important');
+        root.style.setProperty('grid-template-columns','minmax(0,1fr)','important');
+        root.style.setProperty('grid-template-rows',tmpl.join(' '),'important');
+      }
+    }
+    // 隠す部品: 格子の領域名が左/右の部品のもの、または画面の右の外にある大きな部品
+    var kids=[];
+    for(var k=0;k<root.children.length;k++){
+      kids.push(root.children[k]);
+      for(var g=0;g<root.children[k].children.length;g++) kids.push(root.children[k].children[g]);
+    }
+    kids.forEach(function(el){
+      if(el.id==='narra-tabbar' || el.id==='narra-sheet') return;
+      var hide=isHiddenName(areaOf(el));
+      if(!hide){
+        var tid=(el.getAttribute('data-testid')||'')+' '+(el.id||'');
+        if(/right-sidebar|PanelContainer|LeftSidebar|left-sidebar/.test(tid)) hide=true;
+      }
+      if(!hide){
+        var r=el.getBoundingClientRect();
+        var hasMainIn=false;
+        try{ hasMainIn=!!(el.querySelector('main,[data-testid=\"now-playing-bar\"],[data-testid=\"top-bar-and-user-menu\"]') || el.matches('main,header,footer')); }catch(e){}
+        if(!hasMainIn && r.width>40 && r.height>innerHeight*0.3 && r.left>=innerWidth-8) hide=true;
+      }
+      if(hide){ if(!el.classList.contains('narra-hide')){ el.classList.add('narra-hide'); log('非表示: '+el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+' area='+areaOf(el)); } }
+    });
+  }
+  setInterval(function(){ try{ arrange(); fixGrid(); }catch(e){} },500);
+  window.addEventListener('resize',function(){ try{ fixGrid(); }catch(e){} });
 
   // ---- 画面の構造の書き出し(CSS を合わせ直すための資料) ----
   window.__narraLayoutDump=function(){
