@@ -357,6 +357,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var backBtn: TextView
     private lateinit var fwdBtn: TextView
     private lateinit var fullscreenHost: FrameLayout
+    private var spPlayer: SpotifyPlayerView? = null   // Spotify のアプリ側再生画面
+    private var spWebView: WebView? = null            // その画面が操作している(裏の)ページ
 
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
@@ -650,6 +652,7 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
+        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
@@ -680,6 +683,7 @@ class MainActivity : ComponentActivity() {
         try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyDump.JS, SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
         if (t.desktop && Prefs.spotifyLayout) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(Prefs.spotifyLayoutWidth), SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
+            try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
         }
         if (t.desktop) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, desktopJs(), setOf("*"))) } catch (_: Exception) { }
@@ -977,8 +981,32 @@ class MainActivity : ComponentActivity() {
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
+    // ------------------------------------------------------------------ Spotify のアプリ側再生画面
+    private fun showSpotifyPlayer(wv: WebView) {
+        if (spPlayer?.parent != null) return
+        spWebView = wv
+        val v = SpotifyPlayerView(this, { name, arg -> spCommand(name, arg) }, { hideSpotifyPlayer() })
+        spPlayer = v
+        content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        spCommand("active", 1.0)
+    }
+
+    private fun hideSpotifyPlayer() {
+        spCommand("active", 0.0)
+        spPlayer?.let { content.removeView(it) }
+        spPlayer = null
+        spWebView = null
+    }
+
+    private fun spCommand(name: String, arg: Double) {
+        val wv = spWebView ?: currentTab()?.webView ?: return
+        val a = if (arg.isNaN()) "null" else arg.toString()
+        wv.evaluateJavascript("window.__narraSp&&window.__narraSp.cmd('" + name + "'," + a + ")", null)
+    }
+
     private fun handleBack() {
         if (customView != null) { hideCustomView(); return }
+        if (spPlayer?.parent != null) { hideSpotifyPlayer(); return }
         val wv = currentTab()?.webView
         if (wv != null && wv.canGoBack()) { wv.goBack(); return }
         if (tabs.size > 1) { closeTab(cur); return }

@@ -1,0 +1,333 @@
+package com.narra.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Spotify の再生画面をアプリ側で作るための部品。
+ *  - SpotifyPlayerJs     : Spotify のページ(裏で動かしたまま)から曲の状態を読み取り、アプリからの命令でボタンを押す
+ *  - SpotifyPlayerBridge : ページ ⇔ アプリ の橋渡し(JavaScript から呼ばれる)
+ *  - SpotifyPlayerView   : アプリ側の再生画面(ジャケット・曲名・シークバー・操作ボタン)
+ * Spotify の画面の部品名に頼る部分は、SpotifyPlayerJs の中に全部まとめてある。
+ * 注意: JavaScript 部分は Kotlin の raw 文字列なので、ドル記号を使わないこと。
+ */
+object SpotifyPlayerJs {
+    const val JS = """
+(function(){
+try{
+  if(window.__narraSp) return;
+  function q(s){ return document.querySelector(s); }
+  function T(id){ return q('[data-testid="'+id+'"]'); }
+  function txt(e){ return e?String(e.textContent||'').trim():''; }
+  function lab(e){ return e?String(e.getAttribute('aria-label')||''):''; }
+
+  // ---- Spotify の画面の部品を探す所(画面仕様が変わったら、ここだけ直す) ----
+  function shuffleBtn(){
+    var g=T('general-controls'); if(!g) return null;
+    var bs=g.querySelectorAll('button');
+    for(var i=0;i<bs.length;i++){ if(/シャッフル|shuffle/i.test(lab(bs[i]))) return bs[i]; }
+    return null;
+  }
+  function likeBtn(){
+    var w=q('[data-testid^="now-playing-widget"]'); if(!w) return null;
+    var bs=w.querySelectorAll('button');
+    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite/i.test(lab(bs[i]))) return bs[i]; }
+    return null;
+  }
+  function range(){ return q('[data-testid="playback-progressbar"] input'); }
+  function frac(){
+    var r=range(); if(!r) return 0;
+    var mn=+r.min||0, mx=+r.max||0; if(mx<=mn) return 0;
+    return Math.max(0,Math.min(1,((+r.value)-mn)/(mx-mn)));
+  }
+
+  // ---- 状態の読み取り ----
+  function state(){
+    var title=T('context-item-link'), by=T('now-playing-widget-v2-byline'), img=T('cover-art-image');
+    var pp=T('control-button-playpause'), rp=T('control-button-repeat'), sh=shuffleBtn(), lk=likeBtn();
+    var rc=rp?rp.getAttribute('aria-checked'):'false';
+    return {
+      ok:!!(title||img), t:txt(title), a:txt(by), c:img?(img.currentSrc||img.src||''):'',
+      pl:/一時停止|pause/i.test(lab(pp)),
+      pos:txt(T('playback-position')), dur:txt(T('playback-duration')), f:frac(),
+      sh:sh?(sh.getAttribute('aria-checked')==='true' || /無効|disable/i.test(lab(sh))):false,
+      rp:rc==='true'?1:(rc==='mixed'?2:0),
+      lk:lk?/削除|remove|解除/i.test(lab(lk)):false
+    };
+  }
+  var last='';
+  function push(force){
+    try{
+      if(!window.NarraSpPlayer || !window.NarraSpPlayer.state) return;
+      var j=JSON.stringify(state());
+      if(!force && j===last) return;
+      last=j; window.NarraSpPlayer.state(j);
+    }catch(e){}
+  }
+
+  // ---- 命令 ----
+  function click(e){ if(e) e.click(); }
+  function setVal(inp,v){
+    var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+    d.set.call(inp,String(v));
+    inp.dispatchEvent(new Event('input',{bubbles:true}));
+    inp.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  function clickBar(f){
+    var b=T('progress-bar'); if(!b) return;
+    var r=b.getBoundingClientRect(), x=r.left+r.width*f, y=r.top+r.height/2;
+    ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(n){
+      var C=(window.PointerEvent && n.indexOf('pointer')===0)?window.PointerEvent:window.MouseEvent;
+      b.dispatchEvent(new C(n,{bubbles:true,cancelable:true,clientX:x,clientY:y,view:window,button:0}));
+    });
+  }
+  function seek(f){
+    f=Math.max(0,Math.min(1,+f||0));
+    var r=range();
+    if(r){ var mn=+r.min||0, mx=+r.max||0; if(mx>mn) setVal(r,Math.round(mn+(mx-mn)*f)); }
+    setTimeout(function(){ if(Math.abs(frac()-f)>0.04) clickBar(f); },400);
+  }
+  window.__narraSp={
+    active:false,
+    push:function(){ push(true); },
+    cmd:function(n,a){
+      try{
+        if(n==='active'){ window.__narraSp.active=!!a; if(a) push(true); return; }
+        if(n==='playpause') click(T('control-button-playpause'));
+        else if(n==='next') click(T('control-button-skip-forward'));
+        else if(n==='prev') click(T('control-button-skip-back'));
+        else if(n==='shuffle') click(shuffleBtn());
+        else if(n==='repeat') click(T('control-button-repeat'));
+        else if(n==='like') click(likeBtn());
+        else if(n==='seek') seek(a);
+        setTimeout(function(){ push(true); },300);
+      }catch(e){}
+    }
+  };
+  setInterval(function(){ if(window.__narraSp.active) push(false); },500);
+
+  // 再生中の曲の所(ジャケット・曲名)をタップしたら、アプリ側の再生画面を開く
+  document.addEventListener('click',function(e){
+    try{
+      if(!window.NarraSpPlayer || !window.NarraSpPlayer.open) return;
+      var t=e.target; if(!t || !t.closest) return;
+      var w=t.closest('[data-testid^="now-playing-widget"]'); if(!w) return;
+      if(t.closest('button') && !t.closest('[data-testid="cover-art-button"]')) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      window.NarraSpPlayer.open();
+    }catch(x){}
+  },true);
+}catch(e){}
+})();
+"""
+}
+
+/** JavaScript から呼ばれる橋渡し。呼ばれたら、アプリ側の主スレッドに渡す */
+class SpotifyPlayerBridge(private val onState: (String) -> Unit, private val onOpen: () -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+
+    @android.webkit.JavascriptInterface
+    fun state(json: String) { main.post { onState(json) } }
+
+    @android.webkit.JavascriptInterface
+    fun open() { main.post { onOpen() } }
+}
+
+/** アプリ側の再生画面。命令は command(名前, 値) でアプリ本体に渡す */
+@SuppressLint("ViewConstructor")
+class SpotifyPlayerView(
+    context: Context,
+    private val command: (String, Double) -> Unit,
+    private val onClose: () -> Unit,
+) : FrameLayout(context) {
+
+    private val green = 0xFF1DB954.toInt()
+    private val grey = 0xFFB3B3B3.toInt()
+    private val main = Handler(Looper.getMainLooper())
+
+    private val cover = ImageView(context)
+    private val titleTv = TextView(context)
+    private val artistTv = TextView(context)
+    private val seek = SeekBar(context)
+    private val posTv = TextView(context)
+    private val durTv = TextView(context)
+    private val shuffleBtn = symbolButton("⇄", 24f)
+    private val prevBtn = symbolButton("⏮\uFE0E", 28f)
+    private val playBtn = TextView(context)
+    private val nextBtn = symbolButton("⏭\uFE0E", 28f)
+    private val repeatBtn = symbolButton("↻", 26f)
+    private val likeBtn = symbolButton("♡", 28f)
+    private var dragging = false
+    private var coverUrl = ""
+
+    init {
+        setBackgroundColor(0xFF121212.toInt())
+        val col = LinearLayout(context)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.setPadding(context.dp(24), context.dp(8), context.dp(24), context.dp(16))
+
+        val close = TextView(context)
+        close.text = "⌄  閉じる"
+        close.setTextColor(Color.WHITE)
+        close.textSize = 15f
+        close.setPadding(0, context.dp(10), context.dp(16), context.dp(10))
+        close.setOnClickListener { onClose() }
+        col.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.START })
+
+        cover.scaleType = ImageView.ScaleType.CENTER_CROP
+        cover.background = context.roundedBg(0xFF282828.toInt(), 10)
+        cover.clipToOutline = true
+        col.addView(cover, LinearLayout.LayoutParams(context.dp(260), context.dp(260)).apply { topMargin = context.dp(8) })
+
+        titleTv.setTextColor(Color.WHITE)
+        titleTv.textSize = 21f
+        titleTv.setTypeface(null, Typeface.BOLD)
+        titleTv.setSingleLine(true)
+        titleTv.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+        titleTv.isSelected = true
+        titleTv.gravity = Gravity.CENTER_VERTICAL
+        artistTv.setTextColor(grey)
+        artistTv.textSize = 15f
+        artistTv.setSingleLine(true)
+        artistTv.ellipsize = android.text.TextUtils.TruncateAt.END
+
+        val info = LinearLayout(context)
+        info.orientation = LinearLayout.HORIZONTAL
+        info.gravity = Gravity.CENTER_VERTICAL
+        val names = LinearLayout(context)
+        names.orientation = LinearLayout.VERTICAL
+        names.addView(titleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        names.addView(artistTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        info.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        info.addView(likeBtn, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+        col.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(20) })
+
+        seek.max = 1000
+        seek.progressTintList = ColorStateList.valueOf(Color.WHITE)
+        seek.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+        seek.progressBackgroundTintList = ColorStateList.valueOf(0xFF535353.toInt())
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {}
+            override fun onStartTrackingTouch(s: SeekBar?) { dragging = true }
+            override fun onStopTrackingTouch(s: SeekBar?) {
+                dragging = false
+                command("seek", (s?.progress ?: 0) / 1000.0)
+            }
+        })
+        col.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
+
+        val times = LinearLayout(context)
+        times.orientation = LinearLayout.HORIZONTAL
+        for (tv in listOf(posTv, durTv)) { tv.setTextColor(grey); tv.textSize = 12f }
+        times.addView(posTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        durTv.gravity = Gravity.END
+        times.addView(durTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(times, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(4); rightMargin = context.dp(4) })
+
+        playBtn.text = "▶\uFE0E"
+        playBtn.setTextColor(Color.BLACK)
+        playBtn.textSize = 26f
+        playBtn.gravity = Gravity.CENTER
+        playBtn.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+        val controls = LinearLayout(context)
+        controls.orientation = LinearLayout.HORIZONTAL
+        controls.gravity = Gravity.CENTER_VERTICAL
+        for (b in listOf(shuffleBtn, prevBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
+        controls.addView(playBtn, LinearLayout.LayoutParams(context.dp(64), context.dp(64)).apply { leftMargin = context.dp(4); rightMargin = context.dp(4) })
+        for (b in listOf(nextBtn, repeatBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
+        col.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
+
+        shuffleBtn.setOnClickListener { command("shuffle", Double.NaN) }
+        prevBtn.setOnClickListener { command("prev", Double.NaN) }
+        playBtn.setOnClickListener { command("playpause", Double.NaN) }
+        nextBtn.setOnClickListener { command("next", Double.NaN) }
+        repeatBtn.setOnClickListener { command("repeat", Double.NaN) }
+        likeBtn.setOnClickListener { command("like", Double.NaN) }
+
+        val scroll = android.widget.ScrollView(context)
+        scroll.isFillViewport = true
+        scroll.addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** 画面の幅に合わせて、ジャケットの大きさを決める */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val side = minOf(w - context.dp(48), (h * 0.42f).toInt()).coerceAtLeast(context.dp(120))
+        val lp = cover.layoutParams
+        if (lp != null && (lp.width != side || lp.height != side)) {
+            lp.width = side
+            lp.height = side
+            cover.layoutParams = lp
+        }
+    }
+
+    private fun symbolButton(label: String, size: Float): TextView {
+        val tv = TextView(context)
+        tv.text = label
+        tv.setTextColor(grey)
+        tv.textSize = size
+        tv.gravity = Gravity.CENTER
+        tv.isClickable = true
+        return tv
+    }
+
+    /** ページから届いた状態(JSON)で、画面を更新する */
+    fun update(json: String) {
+        val o = try { JSONObject(json) } catch (_: Exception) { return }
+        if (!o.optBoolean("ok", false)) {
+            titleTv.text = "再生中の曲がありません"
+            artistTv.text = ""
+            return
+        }
+        titleTv.text = o.optString("t")
+        artistTv.text = o.optString("a")
+        posTv.text = o.optString("pos")
+        durTv.text = o.optString("dur")
+        if (!dragging) seek.progress = (o.optDouble("f", 0.0) * 1000).toInt().coerceIn(0, 1000)
+        playBtn.text = if (o.optBoolean("pl", false)) "❚❚" else "▶\uFE0E"
+        shuffleBtn.setTextColor(if (o.optBoolean("sh", false)) green else grey)
+        val rp = o.optInt("rp", 0)
+        repeatBtn.text = if (rp == 2) "↻1" else "↻"
+        repeatBtn.setTextColor(if (rp != 0) green else grey)
+        val liked = o.optBoolean("lk", false)
+        likeBtn.text = if (liked) "♥" else "♡"
+        likeBtn.setTextColor(if (liked) green else grey)
+        val c = o.optString("c")
+        if (c.isNotEmpty() && c != coverUrl) {
+            coverUrl = c
+            loadCover(c)
+        }
+    }
+
+    private fun loadCover(url: String) {
+        Thread {
+            try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                conn.setRequestProperty("User-Agent", Http.UA)
+                val bmp = try { conn.inputStream.use { BitmapFactory.decodeStream(it) } } finally { conn.disconnect() }
+                if (bmp != null) main.post { if (url == coverUrl) cover.setImageBitmap(bmp) }
+            } catch (_: Exception) { }
+        }.start()
+    }
+}
