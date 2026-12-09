@@ -180,6 +180,15 @@ try{
         }
       }
     }
+    if(!npb.__narraRectLog){
+      npb.__narraRectLog=true;
+      setTimeout(function(){
+        try{
+          var r=npb.getBoundingClientRect(), c=getComputedStyle(npb), m=npb.querySelector('.narra-mid'), mr=m?m.getBoundingClientRect():null;
+          log('再生バー位置 '+Math.round(r.left)+','+Math.round(r.top)+' '+Math.round(r.width)+'x'+Math.round(r.height)+' position='+c.position+' 中央操作部='+(mr?Math.round(mr.width)+'x'+Math.round(mr.height):'なし'));
+        }catch(e){}
+      },2500);
+    }
     if(!progEl || !npb.contains(progEl)){
       progEl=document.createElement('div'); progEl.id='narra-prog'; progEl.innerHTML='<i></i>'; npb.appendChild(progEl);
     }
@@ -256,7 +265,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウトを開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v5 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
