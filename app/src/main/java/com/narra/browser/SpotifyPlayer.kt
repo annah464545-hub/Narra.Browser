@@ -65,7 +65,7 @@ try{
   function queueBtn(){
     var b=T('control-button-queue'); if(b) return b;
     var bs=document.querySelectorAll('[data-testid="now-playing-bar"] button');
-    for(var i=0;i<bs.length;i++){ if(/キュー|再生待ち|queue/i.test(lab(bs[i]))) return bs[i]; }
+    for(var i=0;i<bs.length;i++){ if(/次に再生|キュー|再生待ち|queue/i.test(lab(bs[i]))) return bs[i]; }
     return null;
   }
   // ボタンの絵(svg の path)を、メイン画面のものそのままアプリ側に渡す(見た目を揃えるため)
@@ -218,8 +218,10 @@ class SpotifyPlayerView(
     private val nextBtn = symbolButton("⏭\uFE0E", 28f)
     private val repeatBtn = PathIconView(context, 24, REPEAT_PATHS)
     private val likeBtn = symbolButton("♡", 28f)
-    private val lyricsIcon = PathIconView(context, 20, emptyList())
-    private val queueIcon = PathIconView(context, 20, emptyList())
+    private val lyricsIcon = PathIconView(context, 24, emptyList())
+    private val queueIcon = PathIconView(context, 24, emptyList())
+    private val lyricsFb = TextView(context)
+    private val queueFb = TextView(context)
     private var dragging = false
     private var coverUrl = ""
 
@@ -301,31 +303,28 @@ class SpotifyPlayerView(
         for (b in listOf(nextBtn, repeatBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
         col.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
 
-        // 歌詞・プレイリスト(再生キュー)のボタン。押すと再生画面を閉じて、裏のページ側で表示する
-        fun pill(icon: PathIconView, label: String, cmd: String): LinearLayout {
-            val box = LinearLayout(context)
-            box.orientation = LinearLayout.HORIZONTAL
-            box.gravity = Gravity.CENTER
-            box.background = context.roundedBg(0xFF2A2A2A.toInt(), 22)
-            box.setPadding(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
+        // 歌詞・プレイリスト(次に再生)のボタン。絵だけを表示する。押すと再生画面を閉じて、裏のページ側で表示する
+        fun roundBtn(icon: PathIconView, fb: TextView, fbText: String, desc: String, cmd: String): FrameLayout {
+            val box = FrameLayout(context)
+            box.background = context.roundedBg(0xFF2A2A2A.toInt(), 28)
             box.isClickable = true
-            icon.visibility = View.GONE
+            box.contentDescription = desc
             icon.isClickable = false
             icon.setColor(Color.WHITE)
-            box.addView(icon, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply { rightMargin = context.dp(8) })
-            val tv = TextView(context)
-            tv.text = label
-            tv.setTextColor(Color.WHITE)
-            tv.textSize = 14f
-            box.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            fb.text = fbText
+            fb.setTextColor(Color.WHITE)
+            fb.textSize = 20f
+            fb.gravity = Gravity.CENTER
+            box.addView(fb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             box.setOnClickListener { command(cmd, Double.NaN); onClose() }
             return box
         }
         val extra = LinearLayout(context)
         extra.orientation = LinearLayout.HORIZONTAL
         extra.gravity = Gravity.CENTER
-        extra.addView(pill(lyricsIcon, "歌詞", "lyrics"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = context.dp(8) })
-        extra.addView(pill(queueIcon, "プレイリスト", "queue"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = context.dp(8) })
+        extra.addView(roundBtn(lyricsIcon, lyricsFb, "♪", "歌詞", "lyrics"), LinearLayout.LayoutParams(context.dp(56), context.dp(56)).apply { rightMargin = context.dp(18) })
+        extra.addView(roundBtn(queueIcon, queueFb, "≡", "プレイリスト", "queue"), LinearLayout.LayoutParams(context.dp(56), context.dp(56)).apply { leftMargin = context.dp(18) })
         col.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(24) })
 
         shuffleBtn.setOnClickListener { command("shuffle", Double.NaN) }
@@ -380,8 +379,9 @@ class SpotifyPlayerView(
         // 絵は、メイン画面(Spotify 本体)のボタンのものをそのまま使う。取れなかったときは内蔵の絵
         o.optJSONObject("shI")?.let { applyIcon(shuffleBtn, it) }
         o.optJSONObject("rpI")?.let { applyIcon(repeatBtn, it) }
-        o.optJSONObject("lyI")?.let { lyricsIcon.visibility = if (applyIcon(lyricsIcon, it)) View.VISIBLE else View.GONE }
-        o.optJSONObject("quI")?.let { queueIcon.visibility = if (applyIcon(queueIcon, it)) View.VISIBLE else View.GONE }
+        // 本体の絵が取れたら、それを表示する。取れていないあいだは、代わりの文字を出す
+        o.optJSONObject("lyI")?.let { lyricsFb.visibility = if (applyIcon(lyricsIcon, it)) View.GONE else View.VISIBLE }
+        o.optJSONObject("quI")?.let { queueFb.visibility = if (applyIcon(queueIcon, it)) View.GONE else View.VISIBLE }
         shuffleBtn.setActive(o.optBoolean("sh", false))
         repeatBtn.setActive(o.optInt("rp", 0) != 0)
         val liked = o.optBoolean("lk", false)

@@ -65,6 +65,38 @@ try{
       out.push(sig(ex)+' '+Math.round(rr.left)+','+Math.round(rr.top)+' '+Math.round(rr.width)+'x'+Math.round(rr.height)+' 子'+ex.children.length);
       walk(ex,1);
     }
+    // アーティストページ上部のアート画像(切れて見える原因を調べるため)
+    out.push('=== 主な画像(main 内で幅が画面の3割以上のもの) ===');
+    var mainEl=document.querySelector('main');
+    if(!mainEl){ out.push('(main がありません)'); }
+    else {
+      var cs=mainEl.querySelectorAll('*'), cnt=0, vw0=innerWidth;
+      for(var q=0;q<cs.length && q<2500 && cnt<8;q++){
+        var ce=cs[q], cr=ce.getBoundingClientRect();
+        if(cr.width<vw0*0.3 || cr.height<vw0*0.1) continue;
+        var cu='', ck='', ps=null;
+        if(ce.tagName==='IMG'){ cu=ce.currentSrc||ce.src||''; ck='img'; }
+        else {
+          var tries=[[null,'bg'],['::before','before'],['::after','after']];
+          for(var z=0;z<tries.length && !cu;z++){
+            var bi=''; try{ bi=getComputedStyle(ce,tries[z][0]).backgroundImage||''; }catch(e0){}
+            var mm=/url\(["']?([^"')]+)/.exec(bi);
+            if(mm && mm[1].indexOf('data:')!==0){ cu=mm[1]; ck=tries[z][1]; ps=tries[z][0]; }
+          }
+        }
+        if(!cu) continue;
+        var st=getComputedStyle(ce,ps);
+        out.push('画像['+ck+'] '+sig(ce)+' '+Math.round(cr.left)+','+Math.round(cr.top)+' '+Math.round(cr.width)+'x'+Math.round(cr.height)+' bgsize='+st.backgroundSize+' bgpos='+st.backgroundPosition+' fit='+st.objectFit+' objpos='+st.objectPosition+(ce.naturalWidth?' 原寸='+ce.naturalWidth+'x'+ce.naturalHeight:'')+' url='+cu.slice(0,90));
+        var up=ce.parentElement, lv=0;
+        while(up && up!==mainEl && lv<8){
+          var us=getComputedStyle(up), ur=up.getBoundingClientRect();
+          out.push('  親'+lv+' '+sig(up).slice(0,60)+' '+Math.round(ur.width)+'x'+Math.round(ur.height)+' pos='+us.position+' h='+us.height+' minh='+us.minHeight+' maxh='+us.maxHeight+' ovf='+us.overflow);
+          up=up.parentElement; lv++;
+        }
+        cnt++;
+      }
+      if(!cnt) out.push('(該当なし。アーティストのページを開いて、画像が出てから実行してください)');
+    }
     // 画面の下の方にある小さなアイコン(svg)の形を、そのまま書き出す(下のタブのアイコンを写し取るため)
     out.push('=== 画面下部のアイコン(svg) ===');
     var all=document.querySelectorAll('svg'), shown=0;
