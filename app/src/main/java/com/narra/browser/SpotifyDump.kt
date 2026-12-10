@@ -67,7 +67,7 @@ try{
     }
     // アーティストページ上部のアート画像(切れて見える原因を調べるため)
     out.push('=== 主な画像(main 内で幅が画面の3割以上のもの) ===');
-    var mainEl=document.querySelector('main');
+    var mainEl=document.querySelector('main')||document.body;
     if(!mainEl){ out.push('(main がありません)'); }
     else {
       var cs=mainEl.querySelectorAll('*'), cnt=0, vw0=innerWidth;

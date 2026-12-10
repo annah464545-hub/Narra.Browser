@@ -159,6 +159,7 @@ try{
   // 再生中の曲の所(ジャケット・曲名)をタップしたら、アプリ側の再生画面を開く
   document.addEventListener('click',function(e){
     try{
+      if(window.__narraBypass) return;
       if(!window.NarraSpPlayer || !window.NarraSpPlayer.open) return;
       var t=e.target; if(!t || !t.closest) return;
       var w=t.closest('[data-testid^="now-playing-widget"]'); if(!w) return;
