@@ -92,6 +92,9 @@ try{
     '#narra-pvbody{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 18px 40px;box-sizing:border-box;}',
     '#narra-pvbody .ly{font-size:22px;line-height:1.55;font-weight:700;margin:0 0 6px;word-break:break-word;}',
     '#narra-pvbody .gap{height:16px;}',
+    '#narra-pvbody .ly{cursor:pointer;transition:color .25s;}',
+    '#narra-pvbody .ly.dim{color:#8a8a8a;}',
+    '#narra-pvbody .ly.on{color:#fff;}',
     '#narra-pvbody .msg{color:#b3b3b3;font-size:14px;line-height:1.7;white-space:pre-wrap;}',
     '#narra-pvbody h3{font-size:14px;margin:6px 0 12px;color:#b3b3b3;font-weight:700;}',
     '#narra-pvbody .qr{display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}',
@@ -100,8 +103,6 @@ try{
     '#narra-pvbody .qr .t{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
     '#narra-pvbody .qr .s{font-size:13px;color:#b3b3b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}',
     '#narra-pvbody .qr.on .t{color:#1ed760;}',
-    '[data-narra-art="before"]::before{background-size:contain !important;background-repeat:no-repeat !important;background-position:center top !important;}',
-    '[data-narra-art="after"]::after{background-size:contain !important;background-repeat:no-repeat !important;background-position:center top !important;}'
   ].join('\n');
   function addStyle(){
     if(document.getElementById('narra-layout-style')) return;
@@ -191,24 +192,115 @@ try{
     return '\n\n(パネル: '+(a?String(a.getAttribute('aria-label')||'名前なし'):'なし')+' / 開く操作: '+panelClicks+'回 / ボタン: '+
       (panelKind==='queue'?(queueBtn()?'有':'無'):((npvBtn()?'再生中ビュー有 ':'再生中ビュー無 ')+(lyricsBtn()?'歌詞有':'歌詞無')))+')';
   }
+  // 右パネルを「見えないけれど、描画はされている」状態にする。
+  // (display:none のままだと、Spotify が歌詞の最初の数行しか作らないため)
+  var revList=[], revA=null;
+  function panelReveal(){
+    var a=panelEl(); if(!a || a.__narraRev) return;
+    a.__narraRev=1; revA=a;
+    var st={display:'block',position:'fixed',left:'0',top:'0',width:'360px',height:'100vh','min-height':'0',visibility:'visible',opacity:'0','pointer-events':'none','z-index':'-1'};
+    for(var k in st) a.style.setProperty(k,st[k],'important');
+    var p=a.parentElement;
+    while(p && p!==document.body && p!==document.documentElement){
+      var d=''; try{ d=getComputedStyle(p).display; }catch(e){}
+      if(d==='none'){ p.style.setProperty('display','contents','important'); revList.push(p); }
+      p=p.parentElement;
+    }
+    log('右パネルを見えない状態で描画 親の表示を戻した数='+revList.length);
+  }
+  function panelUnreveal(){
+    var i;
+    for(i=0;i<revList.length;i++){ try{ revList[i].style.removeProperty('display'); }catch(e){} }
+    revList=[];
+    if(revA){
+      var ks=['display','position','left','top','width','height','min-height','visibility','opacity','pointer-events','z-index'];
+      for(i=0;i<ks.length;i++){ try{ revA.style.removeProperty(ks[i]); }catch(e){} }
+      try{ delete revA.__narraRev; }catch(e){}
+      revA=null;
+    }
+  }
+  // 今歌っている行を推定する。行ごとの状態を表すクラス(過去/今/これから)の並びから、真ん中の1かたまりを選ぶ
+  function lyActive(ls){
+    var n=ls.length; if(n<3) return [];
+    var sets=[], i, j;
+    for(i=0;i<n;i++) sets.push(String(ls[i].className||'').split(/\s+/).filter(Boolean));
+    var common={};
+    for(var c=0;c<sets[0].length;c++){
+      var all=true;
+      for(j=1;j<n;j++){ if(sets[j].indexOf(sets[0][c])<0){ all=false; break; } }
+      if(all) common[sets[0][c]]=1;
+    }
+    var runs=[];
+    for(i=0;i<n;i++){
+      var key=sets[i].filter(function(x){ return !common[x]; }).sort().join('.');
+      if(runs.length && runs[runs.length-1].k===key) runs[runs.length-1].e=i; else runs.push({k:key,s:i,e:i});
+    }
+    function len(r){ return r.e-r.s+1; }
+    var pick=null;
+    if(runs.length===3) pick=runs[1];
+    else if(runs.length===2){
+      if(len(runs[0])<=2 && len(runs[1])>2) pick=runs[0];
+      else if(len(runs[1])<=2 && len(runs[0])>2) pick=runs[1];
+    } else if(runs.length>3){
+      var cand=[];
+      for(i=0;i<runs.length;i++){ if(len(runs[i])<=2) cand.push(runs[i]); }
+      if(cand.length===1) pick=cand[0];
+    }
+    var out=[];
+    if(pick){ for(i=pick.s;i<=pick.e;i++) out.push(i); }
+    return out;
+  }
+  var pvNodes=[], pvAct='', pvUserT=0, pvScrollInit=false;
+  function lyricLines(){
+    var a=panelEl();
+    return (a||document).querySelectorAll('[data-testid="lyrics-line"]');
+  }
   function renderLyrics(body){
-    var ls=document.querySelectorAll('[data-testid="lyrics-line"]'), arr=[], any=false;
-    for(var i=0;i<ls.length;i++){ var t=String(ls[i].textContent||'').trim(); arr.push(t); if(t) any=true; }
+    var ls=lyricLines(), arr=[], any=false, i;
+    for(i=0;i<ls.length;i++){ var t=String(ls[i].textContent||'').trim(); arr.push(t); if(t) any=true; }
     var ti=tid('context-item-info-title'), title=ti?String(ti.textContent||'').trim():'';
     var sig='L|'+title+'|'+arr.join('\n');
     if(!any){
       var waited=Date.now()-panelT0;
       var m=(waited>6000)?'この曲の歌詞は見つかりませんでした。':'歌詞を読み込み中…';
       if(waited>3000) m+=pvDiag();
-      sig='LM|'+m; if(sig===pvSig) return; pvSig=sig; pvMsg(body,m); return;
+      sig='LM|'+m; pvNodes=[]; pvAct='';
+      if(sig===pvSig) return; pvSig=sig; pvMsg(body,m); return;
     }
-    if(sig===pvSig) return;
-    pvSig=sig; body.textContent='';
-    if(title){ var h=document.createElement('h3'); h.textContent=title; body.appendChild(h); }
-    for(var k=0;k<arr.length;k++){
-      var d=document.createElement('div');
-      if(arr[k]){ d.className='ly'; d.textContent=arr[k]; } else d.className='gap';
-      body.appendChild(d);
+    if(sig!==pvSig){
+      pvSig=sig; pvAct=''; pvNodes=[]; body.textContent='';
+      if(!pvScrollInit){
+        pvScrollInit=true;
+        var touch=function(){ pvUserT=Date.now(); };
+        body.addEventListener('touchstart',touch,{passive:true});
+        body.addEventListener('touchmove',touch,{passive:true});
+        body.addEventListener('wheel',touch,{passive:true});
+      }
+      if(title){ var h=document.createElement('h3'); h.textContent=title; body.appendChild(h); }
+      for(var k=0;k<arr.length;k++){
+        var d=document.createElement('div');
+        if(arr[k]){
+          d.className='ly'; d.textContent=arr[k];
+          (function(idx){ d.addEventListener('click',function(){ var cur=lyricLines()[idx]; if(cur){ fireMouse(cur,'click'); log('歌詞の行をタップ(シーク) '+idx); } }); })(k);
+        } else d.className='gap';
+        body.appendChild(d); pvNodes.push(d);
+      }
+      log('歌詞の行数 '+arr.length);
+    }
+    // 今歌っている行を目立たせて、そこへ自動で動く
+    var act=lyActive(ls), akey=act.join(',');
+    if(akey!==pvAct){
+      pvAct=akey;
+      for(i=0;i<pvNodes.length;i++){
+        var on=act.indexOf(i)>=0;
+        pvNodes[i].classList.toggle('on',on);
+        pvNodes[i].classList.toggle('dim',act.length>0 && !on);
+      }
+      if(act.length && pvNodes[act[0]] && Date.now()-pvUserT>5000){
+        var nr=pvNodes[act[0]].getBoundingClientRect(), br=body.getBoundingClientRect();
+        var to=body.scrollTop+(nr.top-br.top)-body.clientHeight/2+nr.height/2;
+        try{ body.scrollTo({top:Math.max(0,to),behavior:'smooth'}); }catch(e){ body.scrollTop=Math.max(0,to); }
+      }
     }
   }
   function playQueueRow(gi,ri){
@@ -269,18 +361,19 @@ try{
         else log('右パネルを開くボタンが見つかりません '+panelKind+' '+panelClicks+'回目');
       }
     }
-    if(panelKind==='queue') renderQueue(body); else renderLyrics(body);
+    if(panelKind==='queue') renderQueue(body); else { panelReveal(); renderLyrics(body); }
   }
   function panelOff(){
     if(!panelShown) return;
-    panelShown=false; pvSig='';
+    panelShown=false; pvSig=''; pvNodes=[]; pvAct='';
+    panelUnreveal();
     document.documentElement.classList.remove('narra-pv-on');
     log('歌詞・プレイリストの表示を閉じた');
   }
   // kind: 'lyrics' = 歌詞 / 'queue' = プレイリスト(次に再生)
   window.__narraPanel=function(kind){
     try{
-      panelShown=true; panelKind=(kind==='queue')?'queue':'lyrics'; pvSig='';
+      panelShown=true; panelKind=(kind==='queue')?'queue':'lyrics'; pvSig=''; pvNodes=[]; pvAct=''; pvUserT=0;
       panelPath=barePath(); panelClicks=0; panelClickAt=0; panelT0=Date.now();
       var tt=document.getElementById('narra-panelttl'); if(tt) tt.textContent=(panelKind==='queue')?'プレイリスト':'歌詞';
       var body=pvBody(); if(body) pvMsg(body,(panelKind==='queue')?'次に再生の一覧を読み込み中…':'歌詞を読み込み中…');
@@ -476,9 +569,11 @@ try{
     }
   }
   // ---- アーティストページ上部のアート画像を、画面の幅にかかわらず切れずに全体表示する ----
-  //  ・ロゴ(小さな丸い画像など、幅が画面の半分未満のもの)は、そのまま。
-  //  ・アート(画面の半分近い幅がある横長の画像)だけ、画像の縦横比のとおりに高さを合わせて、全幅で出す。
-  var artMod=[], artEl=null, artKey='', artRatio={}, artTries=0;
+  //  Spotify は、アート画像を画面の裏に固定した層(background-image)に置き、拡大して、枠に合わせて切っている。
+  //  そのため、その層は隠して、画像をヘッダー(entity-header)自身の背景にして、縦横比のとおりの高さにする。
+  //  ・ヘッダーごと画面と一緒にスクロールする。タイトルは、画像の下に重なる。
+  //  ・ロゴ(正方形など、横長でない画像)は、そのまま。
+  var artMod=[], artKey='', artRatio={};
   function artPut(el,k,v){
     put(el,k,v);
     var m=el.__narraArt||(el.__narraArt={});
@@ -486,8 +581,7 @@ try{
   }
   function artReset(){
     for(var i=0;i<artMod.length;i++){ try{ artMod[i][0].style.removeProperty(artMod[i][1]); delete artMod[i][0].__narraArt; }catch(e){} }
-    try{ if(artEl) artEl.removeAttribute('data-narra-art'); }catch(e){}
-    artMod=[]; artEl=null; artKey=''; artTries=0;
+    artMod=[]; artKey='';
   }
   function bgUrl(el,pseudo){
     var s='';
@@ -496,90 +590,39 @@ try{
     while((m=re.exec(s))) last=m[1];
     return last;
   }
-  function visH1(main){
-    var hs=main.querySelectorAll('h1');
-    for(var i=0;i<hs.length;i++){ var r=hs[i].getBoundingClientRect(); if(r.width>0 && r.height>0) return hs[i]; }
-    return null;
-  }
-  function artFind(main){
-    var vw=window.innerWidth||0; if(!vw) return null;
-    var h=visH1(main), hr=h?h.getBoundingClientRect():null;
-    var all=main.querySelectorAll('*'), n=Math.min(all.length,2000), best=null;
-    for(var i=0;i<n;i++){
-      var e=all[i];
-      var r=e.getBoundingClientRect();
-      if(r.width<vw*0.45 || r.height<vw*0.15) continue;
-      if(e.closest && e.closest('#narra-tabbar,#narra-sheet,#narra-search,#narra-pv,[data-testid="now-playing-bar"]')) continue;
-      var url='', kind='';
-      if(e.tagName==='IMG'){ url=e.currentSrc||e.src||''; kind='img'; }
-      else {
-        url=bgUrl(e,null); kind='bg';
-        if(!url){ url=bgUrl(e,'::before'); if(url) kind='before'; }
-        if(!url){ url=bgUrl(e,'::after'); if(url) kind='after'; }
-      }
-      if(!url || url.indexOf('data:')===0) continue;
-      if(hr){ if(!(r.top<=hr.bottom && r.bottom>=hr.top-8)) continue; }
-      else if(r.top>vw*1.2) continue;
-      var c={el:e,url:url,kind:kind};
-      if(/scdn\.co|spotifycdn|spotify/i.test(url)) return c;
-      if(!best) best=c;
-    }
-    return best;
-  }
   function artFix(){
     var p=barePath();
-    if(p.indexOf('/artist/')!==0){ if(artMod.length||artEl) artReset(); return; }
-    var main=document.querySelector('main'); if(!main) return;
-    if(artEl && !document.body.contains(artEl)) artReset();
-    if(!artEl){
-      if(artTries>60) return;
-      artTries++;
-      var f=artFind(main)||artFind(document.body);
-      if(!f){ if(artTries===5) log('アート画像が見つかりません'); return; }
-      artEl=f.el; artEl.__narraUrl=f.url; artEl.__narraKind=f.kind;
-      if(f.kind==='before'||f.kind==='after') artEl.setAttribute('data-narra-art',f.kind);
-      var r0=f.el.getBoundingClientRect();
-      log('アート画像を検出: '+f.el.tagName.toLowerCase()+'('+f.kind+') '+Math.round(r0.width)+'x'+Math.round(r0.height));
-    }
-    var el=artEl, url=el.__narraUrl, vw=window.innerWidth;
+    if(p.indexOf('/artist/')!==0){ if(artMod.length) artReset(); return; }
+    var bg=document.querySelector('[data-testid="background-image"]');
+    var hd=document.querySelector('[data-testid="entity-header"]');
+    if(!bg || !hd) return;
+    var url=bgUrl(bg,null);
+    if(!url){ var im=bg.querySelector('img'); if(im) url=im.currentSrc||im.src||''; }
+    if(!url || url.indexOf('data:')===0){ if(artMod.length) artReset(); return; }
     var rt=artRatio[url];
     if(rt===undefined){
       artRatio[url]=0;
-      if(el.__narraKind==='img' && el.naturalWidth>0){ artRatio[url]=el.naturalWidth/el.naturalHeight; }
-      else {
-        var im=new Image();
-        im.onload=function(){ if(im.naturalWidth>0 && im.naturalHeight>0) artRatio[url]=im.naturalWidth/im.naturalHeight; };
-        im.onerror=function(){ artRatio[url]=-1; };
-        im.src=url;
-      }
-    }
-    var key=url+'|'+vw+'|'+(screen.orientation?screen.orientation.type:'');
-    var cur=el.getBoundingClientRect();
-    if(!(rt>0)){
-      // 縦横比がまだ分からない間は、とりあえず切れないように全体を枠に収める
-      if(el.__narraKind==='img') artPut(el,'object-fit','contain');
-      else if(el.__narraKind==='bg'){ artPut(el,'background-size','contain'); artPut(el,'background-repeat','no-repeat'); artPut(el,'background-position','center top'); }
+      var img=new Image();
+      img.onload=function(){ if(img.naturalWidth>0 && img.naturalHeight>0) artRatio[url]=img.naturalWidth/img.naturalHeight; else artRatio[url]=-1; };
+      img.onerror=function(){ artRatio[url]=-1; };
+      img.src=url;
       return;
     }
-    if(key===artKey && Math.abs(cur.height-cur.width/rt)<3) return;
-    // 幅いっぱいに広げて、その幅に合う高さを決める
-    artPut(el,'width','100%'); artPut(el,'max-width','none'); artPut(el,'left','0'); artPut(el,'margin-left','0'); artPut(el,'margin-right','0');
-    artPut(el,'box-sizing','border-box');
-    var w=el.getBoundingClientRect().width;
-    if(!(w>0)) return;
-    var H=Math.round(w/rt);
-    artPut(el,'height',H+'px'); artPut(el,'min-height',H+'px'); artPut(el,'max-height','none');
-    if(el.__narraKind==='img'){ artPut(el,'object-fit','contain'); artPut(el,'object-position','center top'); }
-    else { artPut(el,'background-size','contain'); artPut(el,'background-repeat','no-repeat'); artPut(el,'background-position','center top'); }
-    // 親の枠が低くて画像がはみ出さないよう、タイトルを含む枠まで高さを確保する
-    var h1=visH1(main), top=h1?lca(el,h1):null, a=el.parentElement;
-    for(var g=0;a && a!==main && g<12;g++){
-      if(a.getBoundingClientRect().height<H-1){ artPut(a,'min-height',H+'px'); artPut(a,'max-height','none'); }
-      if(top && a===top) break;
-      a=a.parentElement;
-    }
+    if(!(rt>0)) return;
+    if(rt<1.2){ if(artMod.length) artReset(); return; }
+    var w=hd.getBoundingClientRect().width; if(!(w>0)) return;
+    var H=Math.max(Math.round(w/rt),180);
+    var key=url+'|'+Math.round(w)+'|'+H;
+    if(key===artKey && hd.style.getPropertyValue('background-image')) return;
+    if(artMod.length && key.split('|')[0]!==artKey.split('|')[0]) artReset();
+    artPut(hd,'background-image','linear-gradient(to bottom,rgba(0,0,0,0) 50%,rgba(0,0,0,0.55) 100%),url("'+url+'")');
+    artPut(hd,'background-size','100% 100%,100% auto');
+    artPut(hd,'background-position','center top,center top');
+    artPut(hd,'background-repeat','no-repeat,no-repeat');
+    artPut(hd,'height',H+'px'); artPut(hd,'min-height',H+'px'); artPut(hd,'max-height','none');
+    artPut(bg,'opacity','0');
     artKey=key;
-    log('アート画像を全体表示 幅'+Math.round(w)+' 高さ'+H+' 比率'+rt.toFixed(2)+' 画面幅'+vw);
+    log('アート画像をヘッダーの背景に 幅'+Math.round(w)+' 高さ'+H+' 比率'+rt.toFixed(2));
   }
   setInterval(function(){ try{ arrange(); }catch(e){} try{ fixGrid(); }catch(e){} try{ artFix(); }catch(e){ log('アート処理エラー '+e); } try{ panelTick(); }catch(e){} },500);
   window.addEventListener('resize',function(){ try{ fixGrid(); }catch(e){} });
@@ -604,7 +647,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v13 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v14 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
