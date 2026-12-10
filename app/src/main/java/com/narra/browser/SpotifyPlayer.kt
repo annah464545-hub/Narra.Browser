@@ -4,18 +4,23 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.graphics.PathParser
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -51,6 +56,31 @@ try{
     for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite/i.test(lab(bs[i]))) return bs[i]; }
     return null;
   }
+  function lyricsBtn(){
+    var b=T('lyrics-button'); if(b) return b;
+    var bs=document.querySelectorAll('[data-testid="now-playing-bar"] button');
+    for(var i=0;i<bs.length;i++){ if(/歌詞|lyrics/i.test(lab(bs[i]))) return bs[i]; }
+    return null;
+  }
+  function queueBtn(){
+    var b=T('control-button-queue'); if(b) return b;
+    var bs=document.querySelectorAll('[data-testid="now-playing-bar"] button');
+    for(var i=0;i<bs.length;i++){ if(/キュー|再生待ち|queue/i.test(lab(bs[i]))) return bs[i]; }
+    return null;
+  }
+  // ボタンの絵(svg の path)を、メイン画面のものそのままアプリ側に渡す(見た目を揃えるため)
+  function icon(b){
+    try{
+      var sv=b?b.querySelector('svg'):null; if(!sv) return null;
+      var ps=sv.querySelectorAll('path'), d=[], eo=0;
+      for(var i=0;i<ps.length;i++){
+        var s=ps[i].getAttribute('d'); if(s) d.push(s);
+        if(ps[i].getAttribute('fill-rule')==='evenodd' || ps[i].getAttribute('clip-rule')==='evenodd') eo=1;
+      }
+      if(!d.length) return null;
+      return {p:d,v:sv.getAttribute('viewBox')||'0 0 16 16',e:eo};
+    }catch(e){ return null; }
+  }
   function range(){ return q('[data-testid="playback-progressbar"] input'); }
   function frac(){
     var r=range(); if(!r) return 0;
@@ -69,7 +99,8 @@ try{
       pos:txt(T('playback-position')), dur:txt(T('playback-duration')), f:frac(),
       sh:sh?(sh.getAttribute('aria-checked')==='true' || /無効|disable/i.test(lab(sh))):false,
       rp:rc==='true'?1:(rc==='mixed'?2:0),
-      lk:lk?/削除|remove|解除/i.test(lab(lk)):false
+      lk:lk?/削除|remove|解除/i.test(lab(lk)):false,
+      shI:icon(sh), rpI:icon(rp), lyI:icon(lyricsBtn()), quI:icon(queueBtn())
     };
   }
   var last='';
@@ -116,6 +147,8 @@ try{
         else if(n==='shuffle') click(shuffleBtn());
         else if(n==='repeat') click(T('control-button-repeat'));
         else if(n==='like') click(likeBtn());
+        else if(n==='lyrics'){ if(window.__narraPanel) window.__narraPanel('lyrics'); else click(lyricsBtn()); }
+        else if(n==='queue'){ if(window.__narraPanel) window.__narraPanel('queue'); else click(queueBtn()); }
         else if(n==='seek') seek(a);
         setTimeout(function(){ push(true); },300);
       }catch(e){}
@@ -160,6 +193,17 @@ class SpotifyPlayerView(
 
     private val green = 0xFF1DB954.toInt()
     private val grey = 0xFFB3B3B3.toInt()
+
+    private companion object {
+        // Spotify 本体のアイコン(16x16)と同じ形。ページから絵が取れなかったときの予備
+        val SHUFFLE_PATHS = listOf(
+            "M13.151.922a.75.75 0 1 0-1.06 1.06L13.109 3H11.16a3.75 3.75 0 0 0-2.873 1.34l-6.173 7.356A2.25 2.25 0 0 1 .39 12.5H0V14h.391a3.75 3.75 0 0 0 2.873-1.34l6.173-7.356a2.25 2.25 0 0 1 1.724-.804h1.947l-1.017 1.018a.75.75 0 0 0 1.06 1.06L15.98 3.75zM.391 3.5H0V2h.391c1.109 0 2.16.49 2.873 1.34L4.89 5.277l-.979 1.167-1.796-2.14A2.25 2.25 0 0 0 .39 3.5z",
+            "m7.5 10.723.98-1.167.957 1.14a2.25 2.25 0 0 0 1.724.804h1.947l-1.017-1.018a.75.75 0 1 1 1.06-1.06l2.829 2.828-2.829 2.828a.75.75 0 1 1-1.06-1.06L13.109 13H11.16a3.75 3.75 0 0 1-2.873-1.34z"
+        )
+        val REPEAT_PATHS = listOf(
+            "M0 4.75A3.75 3.75 0 0 1 3.75 1h8.5A3.75 3.75 0 0 1 16 4.75v5a3.75 3.75 0 0 1-3.75 3.75H9.81l1.018 1.018a.75.75 0 1 1-1.06 1.06L6.939 12.75l2.829-2.828a.75.75 0 1 1 1.06 1.06L9.811 12h2.439a2.25 2.25 0 0 0 2.25-2.25v-5a2.25 2.25 0 0 0-2.25-2.25h-8.5A2.25 2.25 0 0 0 1.5 4.75v5A2.25 2.25 0 0 0 3.75 12H5v1.5H3.75A3.75 3.75 0 0 1 0 9.75z"
+        )
+    }
     private val main = Handler(Looper.getMainLooper())
 
     private val cover = ImageView(context)
@@ -168,12 +212,14 @@ class SpotifyPlayerView(
     private val seek = SeekBar(context)
     private val posTv = TextView(context)
     private val durTv = TextView(context)
-    private val shuffleBtn = symbolButton("⇄", 24f)
+    private val shuffleBtn = PathIconView(context, 24, SHUFFLE_PATHS)
     private val prevBtn = symbolButton("⏮\uFE0E", 28f)
     private val playBtn = TextView(context)
     private val nextBtn = symbolButton("⏭\uFE0E", 28f)
-    private val repeatBtn = symbolButton("↻", 26f)
+    private val repeatBtn = PathIconView(context, 24, REPEAT_PATHS)
     private val likeBtn = symbolButton("♡", 28f)
+    private val lyricsIcon = PathIconView(context, 20, emptyList())
+    private val queueIcon = PathIconView(context, 20, emptyList())
     private var dragging = false
     private var coverUrl = ""
 
@@ -255,6 +301,33 @@ class SpotifyPlayerView(
         for (b in listOf(nextBtn, repeatBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
         col.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
 
+        // 歌詞・プレイリスト(再生キュー)のボタン。押すと再生画面を閉じて、裏のページ側で表示する
+        fun pill(icon: PathIconView, label: String, cmd: String): LinearLayout {
+            val box = LinearLayout(context)
+            box.orientation = LinearLayout.HORIZONTAL
+            box.gravity = Gravity.CENTER
+            box.background = context.roundedBg(0xFF2A2A2A.toInt(), 22)
+            box.setPadding(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
+            box.isClickable = true
+            icon.visibility = View.GONE
+            icon.isClickable = false
+            icon.setColor(Color.WHITE)
+            box.addView(icon, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply { rightMargin = context.dp(8) })
+            val tv = TextView(context)
+            tv.text = label
+            tv.setTextColor(Color.WHITE)
+            tv.textSize = 14f
+            box.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.setOnClickListener { command(cmd, Double.NaN); onClose() }
+            return box
+        }
+        val extra = LinearLayout(context)
+        extra.orientation = LinearLayout.HORIZONTAL
+        extra.gravity = Gravity.CENTER
+        extra.addView(pill(lyricsIcon, "歌詞", "lyrics"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = context.dp(8) })
+        extra.addView(pill(queueIcon, "プレイリスト", "queue"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = context.dp(8) })
+        col.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(24) })
+
         shuffleBtn.setOnClickListener { command("shuffle", Double.NaN) }
         prevBtn.setOnClickListener { command("prev", Double.NaN) }
         playBtn.setOnClickListener { command("playpause", Double.NaN) }
@@ -304,10 +377,13 @@ class SpotifyPlayerView(
         durTv.text = o.optString("dur")
         if (!dragging) seek.progress = (o.optDouble("f", 0.0) * 1000).toInt().coerceIn(0, 1000)
         playBtn.text = if (o.optBoolean("pl", false)) "❚❚" else "▶\uFE0E"
-        shuffleBtn.setTextColor(if (o.optBoolean("sh", false)) green else grey)
-        val rp = o.optInt("rp", 0)
-        repeatBtn.text = if (rp == 2) "↻1" else "↻"
-        repeatBtn.setTextColor(if (rp != 0) green else grey)
+        // 絵は、メイン画面(Spotify 本体)のボタンのものをそのまま使う。取れなかったときは内蔵の絵
+        o.optJSONObject("shI")?.let { applyIcon(shuffleBtn, it) }
+        o.optJSONObject("rpI")?.let { applyIcon(repeatBtn, it) }
+        o.optJSONObject("lyI")?.let { lyricsIcon.visibility = if (applyIcon(lyricsIcon, it)) View.VISIBLE else View.GONE }
+        o.optJSONObject("quI")?.let { queueIcon.visibility = if (applyIcon(queueIcon, it)) View.VISIBLE else View.GONE }
+        shuffleBtn.setActive(o.optBoolean("sh", false))
+        repeatBtn.setActive(o.optInt("rp", 0) != 0)
         val liked = o.optBoolean("lk", false)
         likeBtn.text = if (liked) "♥" else "♡"
         likeBtn.setTextColor(if (liked) green else grey)
@@ -316,6 +392,13 @@ class SpotifyPlayerView(
             coverUrl = c
             loadCover(c)
         }
+    }
+
+    private fun applyIcon(v: PathIconView, o: JSONObject): Boolean {
+        val arr = o.optJSONArray("p") ?: return false
+        val list = ArrayList<String>()
+        for (i in 0 until arr.length()) list.add(arr.optString(i))
+        return v.setIcon(list, o.optString("v", "0 0 16 16"), o.optInt("e", 0) == 1)
     }
 
     private fun loadCover(url: String) {
@@ -329,5 +412,89 @@ class SpotifyPlayerView(
                 if (bmp != null) main.post { if (url == coverUrl) cover.setImageBitmap(bmp) }
             } catch (_: Exception) { }
         }.start()
+    }
+}
+
+
+/**
+ * SVG の path(Spotify 本体のボタンの絵)をそのまま描く部品。
+ * 選択中は緑色になり、メイン画面と同じように絵の下に小さな点を出す。
+ */
+class PathIconView(context: Context, private val sizeDp: Int, fallback: List<String>) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var paths: List<Path> = emptyList()
+    private var vbX = 0f
+    private var vbY = 0f
+    private var vbW = 16f
+    private var vbH = 16f
+    private var sig = ""
+    private var active = false
+    private var color = 0xFFB3B3B3.toInt()
+    private var fixedColor = false
+
+    init {
+        isClickable = true
+        if (fallback.isNotEmpty()) setIcon(fallback, "0 0 16 16", false)
+        applyColor()
+    }
+
+    /** 絵を差し替える。同じ絵なら何もしない。描ける絵が無いときは false */
+    fun setIcon(ds: List<String>, viewBox: String, evenOdd: Boolean): Boolean {
+        val key = ds.joinToString("|") + "#" + viewBox + "#" + evenOdd
+        if (key == sig) return paths.isNotEmpty()
+        val list = ArrayList<Path>()
+        for (d in ds) {
+            try {
+                val p = PathParser.createPathFromPathData(d) ?: continue
+                p.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+                list.add(p)
+            } catch (_: Exception) { }
+        }
+        if (list.isEmpty()) return paths.isNotEmpty()
+        val nums = viewBox.trim().split(Regex("[ ,]+")).mapNotNull { it.toFloatOrNull() }
+        if (nums.size == 4 && nums[2] > 0f && nums[3] > 0f) {
+            vbX = nums[0]; vbY = nums[1]; vbW = nums[2]; vbH = nums[3]
+        }
+        sig = key
+        paths = list
+        invalidate()
+        return true
+    }
+
+    fun setActive(on: Boolean) {
+        if (active == on) return
+        active = on
+        applyColor()
+    }
+
+    /** 選択状態に関係なく、色を固定する(歌詞・プレイリストの小さな絵用) */
+    fun setColor(c: Int) {
+        fixedColor = true
+        color = c
+        applyColor()
+    }
+
+    private fun applyColor() {
+        if (!fixedColor) color = if (active) 0xFF1DB954.toInt() else 0xFFB3B3B3.toInt()
+        paint.color = color
+        dotPaint.color = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (paths.isEmpty()) return
+        val size = context.dp(sizeDp).toFloat()
+        val scale = size / maxOf(vbW, vbH)
+        val cx = width / 2f
+        val cy = height / 2f - (if (fixedColor) 0f else context.dp(3).toFloat())
+        canvas.save()
+        canvas.translate(cx - vbW * scale / 2f, cy - vbH * scale / 2f)
+        canvas.scale(scale, scale)
+        canvas.translate(-vbX, -vbY)
+        for (p in paths) canvas.drawPath(p, paint)
+        canvas.restore()
+        if (active && !fixedColor) canvas.drawCircle(cx, cy + size / 2f + context.dp(5), context.dp(2).toFloat(), dotPaint)
     }
 }
