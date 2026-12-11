@@ -257,7 +257,23 @@ try{
     var a=panelEl();
     return (a||document).querySelectorAll('[data-testid="lyrics-line"]');
   }
+  // 歌詞の部分は、最初は数行だけの表示で、「もっと見る」を押すと全部が出る。それを自動で押す
+  function expandLyrics(){
+    var L=document.querySelector('[data-testid="lyrics-npv-section"]'); if(!L) return;
+    var n=L.__narraExpN||0;
+    if(n>=3 || Date.now()-(L.__narraExpT||0)<2500) return;
+    var bs=L.querySelectorAll('button');
+    for(var i=0;i<bs.length;i++){
+      var t=String(bs[i].textContent||'')+' '+String(bs[i].getAttribute('aria-label')||'');
+      if(/もっと見る|さらに表示|show more|see more/i.test(t)){
+        L.__narraExpN=n+1; L.__narraExpT=Date.now();
+        pressBtn(bs[i]); log('歌詞を展開 '+(n+1)+'回目');
+        return;
+      }
+    }
+  }
   function renderLyrics(body){
+    expandLyrics();
     var ls=lyricLines(), arr=[], any=false, i;
     for(i=0;i<ls.length;i++){ var t=String(ls[i].textContent||'').trim(); arr.push(t); if(t) any=true; }
     var ti=tid('context-item-info-title'), title=ti?String(ti.textContent||'').trim():'';
@@ -425,11 +441,27 @@ try{
     if(p.indexOf('/intl-')===0){ var i=p.indexOf('/',1); p=(i>0)?p.substring(i):'/'; }
     return p;
   }
-  var srBox=null, srInp=null, srT=null;
+  var srBox=null, srInp=null, srT=null, srTypeT=0, srEnter=false, srTouchT=0;
+  document.addEventListener('touchstart',function(){ srTouchT=Date.now(); },true);
   function doSearch(){
     var q=srInp.value.trim();
     go(q ? '/search/'+encodeURIComponent(q) : '/search');
   }
+  // 検索の入力中は、Spotify 側のプログラムが別の部品にフォーカスを移そうとしても、無視する
+  // (ページの切り替えのたびに、Spotify が自分の検索欄へフォーカスを移して、キーボードが閉じてしまうため)
+  var focusGuardLog=0;
+  try{
+    var origFocus=HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus=function(){
+      try{
+        if(srInp && srBox && document.activeElement===srInp && this!==srInp && srBox.style.display!=='none'){
+          if(focusGuardLog<5){ focusGuardLog++; log('検索入力中のフォーカス移動を無視'); }
+          return;
+        }
+      }catch(e){}
+      return origFocus.apply(this,arguments);
+    };
+  }catch(e){}
   function buildSearch(){
     if(!document.body) return;
     if(srBox && document.body.contains(srBox)) return;
@@ -440,8 +472,17 @@ try{
     srInp.type='search'; srInp.placeholder='何を再生したいですか？'; srInp.autocomplete='off';
     srInp.setAttribute('enterkeyhint','search');
     pill.appendChild(srInp); srBox.appendChild(pill); document.body.appendChild(srBox);
-    srInp.addEventListener('input',function(){ clearTimeout(srT); srT=setTimeout(doSearch,450); });
-    srInp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ clearTimeout(srT); doSearch(); srInp.blur(); } });
+    srInp.addEventListener('input',function(){
+      clearTimeout(srT); srT=setTimeout(doSearch,450);
+      srTypeT=Date.now();
+    });
+    srInp.addEventListener('blur',function(){
+      // 入力中(直前1.5秒以内に入力あり)に、勝手にフォーカスが外れたときは、戻す
+      if(Date.now()-srTypeT<1500 && !srEnter && Date.now()-srTouchT>600){
+        setTimeout(function(){ try{ if(document.activeElement!==srInp && Date.now()-srTypeT<2500) srInp.focus(); }catch(e){} },60);
+      }
+    });
+    srInp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ srEnter=true; clearTimeout(srT); doSearch(); srInp.blur(); setTimeout(function(){ srEnter=false; },300); } });
   }
   function syncSearch(){
     var on=barePath().indexOf('/search')===0;
@@ -670,7 +711,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v16 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v17 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
