@@ -279,7 +279,14 @@ try{
     function len(r){ return r.e-r.s+1; }
     var pick=null;
     if(runs.length===3) pick=runs[1];
-    else if(runs.length>3){
+    else if(runs.length===2){
+      // 状態が2種類だけのとき: 歌い終わった行が明るく残る(または、これからの行が明るい)形。明るいかたまりの境目の行を、今の行とする
+      var b0=info[runs[0].s].b, b1=info[runs[1].s].b;
+      if(b0>b1+0.02) pick={s:runs[0].e,e:runs[0].e};
+      else if(b1>b0+0.02) pick={s:runs[1].s,e:runs[1].s};
+      else if(len(runs[0])<=2 && len(runs[1])>2) pick=runs[0];
+      else if(len(runs[1])<=2 && len(runs[0])>2) pick=runs[1];
+    } else if(runs.length>3){
       var cd=[];
       for(i=0;i<runs.length;i++){ if(len(runs[i])<=2) cd.push(runs[i]); }
       if(cd.length===1) pick=cd[0];
@@ -420,6 +427,37 @@ try{
     }
     if(panelKind==='queue') renderQueue(body); else { panelReveal(); renderLyrics(body); }
   }
+  // 再生中の曲のメニュー(「･･･」)を開く。右パネル(次に再生)の「再生中」の行の「･･･」を押す
+  function playingMoreBtn(){
+    var q=document.getElementById('queue-panel');
+    if(q){
+      var gs=q.querySelectorAll('ul[role="treegrid"]');
+      for(var i=0;i<gs.length;i++){
+        if(/再生中|now playing/i.test(String(gs[i].getAttribute('aria-label')||''))){
+          var b=gs[i].querySelector('[data-testid="more-button"]'); if(b) return b;
+        }
+      }
+    }
+    var a=panelEl();
+    if(a){ var b2=a.querySelector('[data-testid="more-button"]'); if(b2) return b2; }
+    return null;
+  }
+  window.__narraTrackMenu=function(){
+    var tries=0;
+    (function step(){
+      try{
+        var b=playingMoreBtn();
+        if(b){
+          var x=Math.max(8,(window.innerWidth||480)-40), y=96;
+          b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,button:0}));
+          log('再生中の曲のメニューを開いた');
+          return;
+        }
+        if(tries===0){ var qb=queueBtn(); if(qb) pressBtn(qb); }
+      }catch(e){}
+      if(++tries<8) setTimeout(step,500); else log('再生中の曲のメニューが見つかりません');
+    })();
+  };
   function panelOff(){
     if(!panelShown) return;
     panelShown=false; pvSig=''; pvNodes=[]; pvAct='';
@@ -466,7 +504,11 @@ try{
     stEl=sheet.querySelector('.st'); status();
     document.body.appendChild(sheet); document.body.appendChild(bar);
     var pv=mk('div',null,'<div id="narra-pvbar"><button type="button">‹ 戻る</button><span id="narra-panelttl"></span></div><div id="narra-pvbody"></div>'); pv.id='narra-pv';
-    pv.querySelector('button').addEventListener('click',function(){ panelOff(); });
+    pv.querySelector('button').addEventListener('click',function(){
+      panelOff();
+      // 歌詞・プレイリストから「戻る」を押したときは、アプリ側の再生画面に戻る
+      try{ if(window.NarraSpPlayer && window.NarraSpPlayer.open) window.NarraSpPlayer.open(); }catch(e){}
+    });
     document.body.appendChild(pv);
     markActive();
     log('下部タブを作成');
@@ -772,7 +814,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v18 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v19 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """

@@ -147,6 +147,7 @@ try{
         else if(n==='shuffle') click(shuffleBtn());
         else if(n==='repeat') click(T('control-button-repeat'));
         else if(n==='like') click(likeBtn());
+        else if(n==='trackmenu'){ if(window.__narraTrackMenu) window.__narraTrackMenu(); }
         else if(n==='lyrics'){ if(window.__narraPanel) window.__narraPanel('lyrics'); else click(lyricsBtn()); }
         else if(n==='queue'){ if(window.__narraPanel) window.__narraPanel('queue'); else click(queueBtn()); }
         else if(n==='seek') seek(a);
@@ -239,7 +240,21 @@ class SpotifyPlayerView(
         close.textSize = 15f
         close.setPadding(0, context.dp(10), context.dp(16), context.dp(10))
         close.setOnClickListener { onClose() }
-        col.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.START })
+        // 右上の「･･･」: 再生中の曲のメニュー(Spotify 本体の、曲の右端の「･･･」と同じもの)を開く
+        val more = TextView(context)
+        more.text = "･･･"
+        more.setTextColor(Color.WHITE)
+        more.textSize = 22f
+        more.setTypeface(null, Typeface.BOLD)
+        more.contentDescription = "その他のオプション"
+        more.setPadding(context.dp(16), context.dp(6), 0, context.dp(6))
+        more.setOnClickListener { command("trackmenu", Double.NaN); onClose() }
+        val topRow = LinearLayout(context)
+        topRow.orientation = LinearLayout.HORIZONTAL
+        topRow.gravity = Gravity.CENTER_VERTICAL
+        topRow.addView(close, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(more, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         cover.scaleType = ImageView.ScaleType.CENTER_CROP
         cover.background = context.roundedBg(0xFF282828.toInt(), 10)
