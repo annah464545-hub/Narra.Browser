@@ -486,6 +486,8 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             column.setPadding(b.left, b.top, b.right, b.bottom)
+            // キーボードが出ている間は、下の「戻る/進む/ホーム…」のバーを隠して、表示を広くする
+            bottom.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
     }

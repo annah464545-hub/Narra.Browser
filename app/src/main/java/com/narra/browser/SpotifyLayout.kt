@@ -87,6 +87,14 @@ try{
     '#narra-sheet .st{color:#b3b3b3;margin-top:6px;font-size:12px;}',
     // 歌詞の表示(右パネルを、画面いっぱいに出す)
     // 歌詞・プレイリストの専用画面
+    // キーボードが出ている間は、下のタブとミニプレーヤーを隠して、画面を広く使う
+    'html.narra-kb #narra-tabbar,html.narra-kb #narra-sheet,html.narra-kb [data-testid="now-playing-bar"]{display:none !important;}',
+    'html.narra-kb .Root__top-container{bottom:0 !important;}',
+    'html.narra-kb #narra-pv{bottom:0 !important;}',
+    // ページの一番下(フッター)が、ミニプレーヤーに隠れないように、下に余白をつける
+    'main footer,footer{padding-bottom:96px !important;}',
+    // ミニプレーヤーと下のタブの間の細い隙間を、黒で埋める
+    '#narra-tabbar{box-shadow:0 -6px 0 0 #000;}',
     '#narra-pv{position:fixed;left:0;right:0;top:var(--narra-top-h,0px);bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px);display:none;flex-direction:column;background:#121212;color:#fff;z-index:2147481000;font-family:system-ui,sans-serif;}',
     'html.narra-pv-on #narra-pv{display:flex;}',
     '#narra-pvbar{flex:0 0 44px;display:flex;align-items:center;gap:10px;padding:0 10px;font-size:15px;border-bottom:1px solid #2a2a2a;box-sizing:border-box;}',
@@ -221,10 +229,41 @@ try{
       revA=null;
     }
   }
-  // 今歌っている行を推定する。行ごとの状態を表すクラス(過去/今/これから)の並びから、真ん中の1かたまりを選ぶ
+  // 今歌っている行を推定する。
+  //  1) 行の文字の色・太さ・クラスが、両隣と違っていて、隣より明るい行 = 今の行
+  //  2) それで決まらないときは、行ごとの状態クラス(過去/今/これから)の並びから、真ん中の1かたまりを選ぶ
+  function lyInfo(el){
+    var t=el.firstElementChild||el, cs=null, b=0;
+    try{ cs=getComputedStyle(t); }catch(e){ return {k:'',b:0}; }
+    var m=/rgba?\(([^)]+)\)/.exec(cs.color||'');
+    if(m){
+      var p=m[1].split(',').map(parseFloat), a=(p.length>3 && !isNaN(p[3]))?p[3]:1;
+      b=(0.2126*p[0]+0.7152*p[1]+0.0722*p[2])/255*a;
+    }
+    var op=parseFloat(cs.opacity); if(!isNaN(op)) b*=op;
+    return {k:cs.color+'|'+cs.opacity+'|'+cs.fontWeight+'|'+String(el.className||''),b:b};
+  }
+  var lyLogN=0;
   function lyActive(ls){
     var n=ls.length; if(n<3) return [];
-    var sets=[], i, j;
+    var info=[], i, j;
+    for(i=0;i<n;i++) info.push(lyInfo(ls[i]));
+    var cand=[];
+    for(i=0;i<n;i++){
+      var l=i>0?info[i-1]:null, r=i<n-1?info[i+1]:null;
+      if(l && l.k===info[i].k) continue;
+      if(r && r.k===info[i].k) continue;
+      if(l && l.b>=info[i].b-0.02) continue;
+      if(r && r.b>=info[i].b-0.02) continue;
+      cand.push(i);
+    }
+    if(cand.length>=1){
+      var best=cand[0];
+      for(i=1;i<cand.length;i++){ if(info[cand[i]].b>info[best].b) best=cand[i]; }
+      return [best];
+    }
+    // 2) クラスの並びから
+    var sets=[];
     for(i=0;i<n;i++) sets.push(String(ls[i].className||'').split(/\s+/).filter(Boolean));
     var common={};
     for(var c=0;c<sets[0].length;c++){
@@ -240,14 +279,12 @@ try{
     function len(r){ return r.e-r.s+1; }
     var pick=null;
     if(runs.length===3) pick=runs[1];
-    else if(runs.length===2){
-      if(len(runs[0])<=2 && len(runs[1])>2) pick=runs[0];
-      else if(len(runs[1])<=2 && len(runs[0])>2) pick=runs[1];
-    } else if(runs.length>3){
-      var cand=[];
-      for(i=0;i<runs.length;i++){ if(len(runs[i])<=2) cand.push(runs[i]); }
-      if(cand.length===1) pick=cand[0];
+    else if(runs.length>3){
+      var cd=[];
+      for(i=0;i<runs.length;i++){ if(len(runs[i])<=2) cd.push(runs[i]); }
+      if(cd.length===1) pick=cd[0];
     }
+    if(lyLogN<6){ lyLogN++; var ks={}; for(i=0;i<n;i++) ks[info[i].k]=1; log('歌詞の強調を判定できず 行の状態の種類='+Object.keys(ks).length+' クラスの並び='+runs.length); }
     var out=[];
     if(pick){ for(i=pick.s;i<=pick.e;i++) out.push(i); }
     return out;
@@ -436,6 +473,19 @@ try{
   }
   function toggleSheet(){ if(sheet) sheet.style.display=(sheet.style.display==='block')?'none':'block'; status(); }
   function hideSheet(){ if(sheet) sheet.style.display='none'; }
+  // キーボードが出て、画面の高さが縮んだかを調べる
+  var kbMaxH=0, kbW=0, kbOn=false;
+  function kbCheck(){
+    var h=window.innerHeight||0, w=window.innerWidth||0;
+    if(w!==kbW){ kbW=w; kbMaxH=h; } else if(h>kbMaxH) kbMaxH=h;
+    var on=(kbMaxH-h)>150;
+    if(on!==kbOn){
+      kbOn=on;
+      document.documentElement.classList.toggle('narra-kb',on);
+      log('キーボード '+(on?'表示':'非表示')+' 高さ'+h+'/'+kbMaxH);
+    }
+  }
+  window.addEventListener('resize',function(){ try{ kbCheck(); }catch(e){} });
   function barePath(){
     var p=location.pathname||'/';
     if(p.indexOf('/intl-')===0){ var i=p.indexOf('/',1); p=(i>0)?p.substring(i):'/'; }
@@ -461,6 +511,17 @@ try{
       }catch(e){}
       return origFocus.apply(this,arguments);
     };
+    // Spotify 側のプログラムが、入力中の検索欄に blur() をかけて、キーボードが閉じるのも防ぐ
+    var origBlur=HTMLElement.prototype.blur;
+    HTMLElement.prototype.blur=function(){
+      try{
+        if(srInp && this===srInp && !srEnter && Date.now()-srTypeT<4000){
+          if(focusGuardLog<8){ focusGuardLog++; log('検索入力中の blur を無視'); }
+          return;
+        }
+      }catch(e){}
+      return origBlur.apply(this,arguments);
+    };
   }catch(e){}
   function buildSearch(){
     if(!document.body) return;
@@ -473,7 +534,7 @@ try{
     srInp.setAttribute('enterkeyhint','search');
     pill.appendChild(srInp); srBox.appendChild(pill); document.body.appendChild(srBox);
     srInp.addEventListener('input',function(){
-      clearTimeout(srT); srT=setTimeout(doSearch,450);
+      clearTimeout(srT); srT=setTimeout(doSearch,600);
       srTypeT=Date.now();
     });
     srInp.addEventListener('blur',function(){
@@ -580,7 +641,7 @@ try{
     for(var i=1;i<keys.length && box;i++) box=lca(box,keys[i]);
     if(!box || box===document.body || box===document.documentElement) return;
     put(box,'position','fixed'); put(box,'left','0'); put(box,'top','var(--narra-top-h,0px)'); put(box,'right','0');
-    put(box,'bottom','calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px)');
+    put(box,'bottom',kbOn?'0px':'calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px)');
     put(box,'width','auto'); put(box,'height','auto'); put(box,'min-width','0'); put(box,'max-width','none');
     put(box,'margin','0'); put(box,'display','grid'); put(box,'overflow','hidden');
     put(box,'grid-template-areas','none'); put(box,'grid-template-columns','minmax(0,1fr)');
@@ -688,7 +749,7 @@ try{
     artKey=key;
     log('アートを丸いアイコン表示に切り替え 比率'+rt.toFixed(2));
   }
-  setInterval(function(){ try{ arrange(); }catch(e){} try{ fixGrid(); }catch(e){} try{ artFix(); }catch(e){ log('アート処理エラー '+e); } try{ panelTick(); }catch(e){} },500);
+  setInterval(function(){ try{ kbCheck(); }catch(e){} try{ arrange(); }catch(e){} try{ fixGrid(); }catch(e){} try{ artFix(); }catch(e){ log('アート処理エラー '+e); } try{ panelTick(); }catch(e){} },500);
   window.addEventListener('resize',function(){ try{ fixGrid(); }catch(e){} });
 
   // ---- 画面の構造の書き出し(CSS を合わせ直すための資料) ----
@@ -711,7 +772,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v17 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v18 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
