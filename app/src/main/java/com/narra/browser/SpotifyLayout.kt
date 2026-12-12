@@ -91,6 +91,12 @@ try{
     'html.narra-kb #narra-tabbar,html.narra-kb #narra-sheet,html.narra-kb [data-testid="now-playing-bar"]{display:none !important;}',
     'html.narra-kb .Root__top-container{bottom:0 !important;}',
     'html.narra-kb #narra-pv{bottom:0 !important;}',
+    // 「･･･」(その他のオプション)のボタンを、大きく・押しやすくする
+    '[data-testid="action-bar-row"] [data-testid="more-button"]{min-width:56px !important;min-height:56px !important;padding:0 12px !important;position:relative;}',
+    '[data-testid="action-bar-row"] [data-testid="more-button"] svg{width:34px !important;height:34px !important;}',
+    '[data-testid="tracklist-row"] [data-testid="more-button"],[data-testid="more-button"]{position:relative;}',
+    '[data-testid="tracklist-row"] [data-testid="more-button"] svg{width:26px !important;height:26px !important;}',
+    '[data-testid="more-button"]::after{content:"";position:absolute;left:-12px;right:-12px;top:-10px;bottom:-10px;}',
     // ページの一番下(フッター)が、ミニプレーヤーに隠れないように、下に余白をつける
     'main footer,footer{padding-bottom:96px !important;}',
     // ミニプレーヤーと下のタブの間の細い隙間を、黒で埋める
@@ -889,7 +895,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v20 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v21 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
