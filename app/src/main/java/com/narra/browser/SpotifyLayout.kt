@@ -91,6 +91,14 @@ try{
     'html.narra-kb #narra-tabbar,html.narra-kb #narra-sheet,html.narra-kb [data-testid="now-playing-bar"]{display:none !important;}',
     'html.narra-kb .Root__top-container{bottom:0 !important;}',
     'html.narra-kb #narra-pv{bottom:0 !important;}',
+    // 「･･･」などで出るメニューを、大きな窓(画面の下から出る形)にして、押しやすくする
+    '#context-menu{position:fixed !important;left:10px !important;right:10px !important;top:auto !important;bottom:calc(var(--narra-tab-h,0px) + env(safe-area-inset-bottom,0px) + 12px) !important;width:auto !important;max-width:none !important;min-width:0 !important;max-height:72vh !important;overflow-y:auto !important;transform:none !important;z-index:2147483300 !important;border-radius:18px !important;box-shadow:0 8px 48px rgba(0,0,0,.75) !important;background:#282828 !important;}',
+    '#context-menu *{max-width:none !important;}',
+    '#context-menu ul,#context-menu [role="menu"]{width:100% !important;min-width:0 !important;max-height:none !important;}',
+    '#context-menu li,#context-menu [role="menuitem"],#context-menu [role="menuitemcheckbox"],#context-menu button,#context-menu a{min-height:58px !important;}',
+    '#context-menu button,#context-menu a,#context-menu [role="menuitem"]{padding-left:20px !important;padding-right:20px !important;}',
+    '#context-menu,#context-menu span,#context-menu p,#context-menu div,#context-menu button,#context-menu a{font-size:18px !important;}',
+    '#context-menu svg{width:26px !important;height:26px !important;}',
     // 「･･･」(その他のオプション)のボタンを、大きく・押しやすくする
     '[data-testid="action-bar-row"] [data-testid="more-button"]{min-width:56px !important;min-height:56px !important;padding:0 12px !important;position:relative;}',
     '[data-testid="action-bar-row"] [data-testid="more-button"] svg{width:34px !important;height:34px !important;}',
@@ -197,6 +205,14 @@ try{
   }
   function fireMouse(el,type){
     try{ el.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window,detail:(type==='dblclick'?2:1)})); }catch(e){}
+  }
+  // 歌詞を表示している間は、画面のスリープ(自動で消灯)を止める
+  var keepOnNow=false;
+  function keepScreen(on){
+    if(keepOnNow===on) return;
+    keepOnNow=on;
+    try{ if(window.NarraSpPlayer && window.NarraSpPlayer.state) window.NarraSpPlayer.state(JSON.stringify({keepOn:on})); }catch(e){}
+    log('画面を点けたままにする '+(on?'ON':'OFF'));
   }
   function pvBody(){ return document.getElementById('narra-pvbody'); }
   function pvMsg(body,text){
@@ -543,6 +559,7 @@ try{
     if(!panelShown) return;
     panelShown=false; pvSig=''; pvNodes=[]; pvAct='';
     document.documentElement.classList.remove('narra-pv-on');
+    keepScreen(false);
     log('歌詞・プレイリストの表示を閉じた');
   }
   // kind: 'lyrics' = 歌詞 / 'queue' = プレイリスト(次に再生)
@@ -553,6 +570,7 @@ try{
       var tt=document.getElementById('narra-panelttl'); if(tt) tt.textContent=(panelKind==='queue')?'プレイリスト':'歌詞';
       var body=pvBody(); if(body) pvMsg(body,(panelKind==='queue')?'次に再生の一覧を読み込み中…':'歌詞を読み込み中…');
       document.documentElement.classList.add('narra-pv-on');
+      keepScreen(panelKind==='lyrics');
       panelTick();
       log('歌詞・プレイリストの表示を開いた '+panelKind);
     }catch(e){ log('表示エラー '+e); }
@@ -895,7 +913,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v21 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v22 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """

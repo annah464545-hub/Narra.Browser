@@ -43,7 +43,7 @@ try{
       }
     }
     out.push('path='+location.pathname+' viewport='+innerWidth+'x'+innerHeight);
-    var roots=[['右パネル','#Desktop_PanelContainer_Id'],['歌詞(全画面)','#lyrics-cinema'],['再生バー','[data-testid="now-playing-bar"]']];
+    var roots=[['メニュー','#context-menu'],['右パネル','#Desktop_PanelContainer_Id'],['歌詞(全画面)','#lyrics-cinema'],['再生バー','[data-testid="now-playing-bar"]']];
     roots.forEach(function(p){
       var e=document.querySelector(p[1]);
       out.push('=== '+p[0]+' ('+p[1]+') ===');
