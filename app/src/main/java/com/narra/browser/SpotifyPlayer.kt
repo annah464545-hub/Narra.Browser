@@ -211,7 +211,7 @@ class SpotifyPlayerView(
     private val main = Handler(Looper.getMainLooper())
 
     private val cover = ImageView(context)
-    private val titleTv = TextView(context)
+    private val titleTv = ScrollingTitle(context)
     private val artistTv = TextView(context)
     private val seek = SeekBar(context)
     private val posTv = TextView(context)
@@ -263,13 +263,9 @@ class SpotifyPlayerView(
         cover.clipToOutline = true
         col.addView(cover, LinearLayout.LayoutParams(context.dp(260), context.dp(260)).apply { topMargin = context.dp(8) })
 
-        titleTv.setTextColor(Color.WHITE)
-        titleTv.textSize = 21f
-        titleTv.setTypeface(null, Typeface.BOLD)
-        titleTv.setSingleLine(true)
-        titleTv.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-        titleTv.isSelected = true
-        titleTv.gravity = Gravity.CENTER_VERTICAL
+        titleTv.tv.setTextColor(Color.WHITE)
+        titleTv.tv.textSize = 21f
+        titleTv.tv.setTypeface(null, Typeface.BOLD)
         artistTv.setTextColor(grey)
         artistTv.textSize = 15f
         artistTv.setSingleLine(true)
@@ -548,5 +544,103 @@ class PathIconView(context: Context, private val sizeDp: Int, fallback: List<Str
         for (p in paths) canvas.drawPath(p, paint)
         canvas.restore()
         if (active && !fixedColor) canvas.drawCircle(cx, cy + size / 2f + context.dp(5), context.dp(2).toFloat(), dotPaint)
+    }
+}
+
+
+/**
+ * 曲名の表示。長くて入りきらないときは、左へ流す。
+ * 最後の文字が左端まで流れきって見えなくなってから、少し待って、最初から表示し直す(チラつきを減らすため)。
+ */
+class ScrollingTitle(context: Context) : FrameLayout(context) {
+    val tv = TextView(context)
+    private val handler = Handler(Looper.getMainLooper())
+    private var anim: android.animation.ObjectAnimator? = null
+    private var fade: android.animation.ObjectAnimator? = null
+    private val step = Runnable { startScroll() }
+
+    var text: String = ""
+        set(v) {
+            if (field == v) return
+            field = v
+            tv.text = v
+            requestLayout()
+            restart()
+        }
+
+    init {
+        clipChildren = true
+        tv.setSingleLine(true)
+        tv.ellipsize = null
+        addView(tv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // 文字は、枠の幅に関係なく、全部の長さで測る
+        tv.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        setMeasuredDimension(resolveSize(tv.measuredWidth, widthMeasureSpec), resolveSize(tv.measuredHeight, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        tv.layout(0, 0, tv.measuredWidth, tv.measuredHeight)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        restart()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        restart()
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
+    }
+
+    private fun stop() {
+        handler.removeCallbacks(step)
+        anim?.cancel(); anim = null
+        fade?.cancel(); fade = null
+        tv.translationX = 0f
+        tv.alpha = 1f
+    }
+
+    private fun restart() {
+        stop()
+        // 入りきらないときだけ、少し待ってから流し始める
+        if (width > 0 && tv.measuredWidth > width) handler.postDelayed(step, 1500)
+    }
+
+    private fun startScroll() {
+        if (!isAttachedToWindow || width <= 0) return
+        val dist = tv.measuredWidth.toFloat()          // 最後の文字が左端から出きるまでの距離
+        if (dist <= width) return
+        val speed = resources.displayMetrics.density * 55f   // 1秒あたりの移動(dp相当)
+        val a = android.animation.ObjectAnimator.ofFloat(tv, "translationX", 0f, -dist)
+        a.duration = (dist / speed * 1000f).toLong()
+        a.interpolator = android.view.animation.LinearInterpolator()
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            private var cancelled = false
+            override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (cancelled) return
+                // 完全に見えなくなったので、少し間をおいて、最初の位置から、ふわっと表示し直す
+                handler.postDelayed({
+                    if (!isAttachedToWindow) return@postDelayed
+                    tv.translationX = 0f
+                    tv.alpha = 0f
+                    val f = android.animation.ObjectAnimator.ofFloat(tv, "alpha", 0f, 1f)
+                    f.duration = 350
+                    fade = f
+                    f.start()
+                    handler.postDelayed(step, 1800)
+                }, 400)
+            }
+        })
+        anim = a
+        a.start()
     }
 }
