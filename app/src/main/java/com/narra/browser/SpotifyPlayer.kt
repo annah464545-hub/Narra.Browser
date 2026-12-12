@@ -148,6 +148,8 @@ try{
         else if(n==='repeat') click(T('control-button-repeat'));
         else if(n==='like') click(likeBtn());
         else if(n==='trackmenu'){ if(window.__narraTrackMenu) window.__narraTrackMenu(); }
+        else if(n==='menuitem'){ if(window.__narraMenuPick) window.__narraMenuPick(a); }
+        else if(n==='menucancel'){ if(window.__narraMenuCancel) window.__narraMenuCancel(); }
         else if(n==='lyrics'){ if(window.__narraPanel) window.__narraPanel('lyrics'); else click(lyricsBtn()); }
         else if(n==='queue'){ if(window.__narraPanel) window.__narraPanel('queue'); else click(queueBtn()); }
         else if(n==='seek') seek(a);
@@ -248,7 +250,7 @@ class SpotifyPlayerView(
         more.setTypeface(null, Typeface.BOLD)
         more.contentDescription = "その他のオプション"
         more.setPadding(context.dp(16), context.dp(6), 0, context.dp(6))
-        more.setOnClickListener { command("trackmenu", Double.NaN); onClose() }
+        more.setOnClickListener { command("trackmenu", Double.NaN) }
         val topRow = LinearLayout(context)
         topRow.orientation = LinearLayout.HORIZONTAL
         topRow.gravity = Gravity.CENTER_VERTICAL
@@ -378,9 +380,43 @@ class SpotifyPlayerView(
         return tv
     }
 
+    private var menuDialog: android.app.AlertDialog? = null
+    private var menuSwitching = false
+
+    private fun dismissMenu() {
+        menuSwitching = true
+        try { menuDialog?.dismiss() } catch (_: Exception) { }
+        menuDialog = null
+        menuSwitching = false
+    }
+
+    /** 再生中の曲のメニュー(Spotify 本体のメニューの項目)を、この画面の上に一覧で出す */
+    private fun showMenu(m: JSONObject) {
+        if (m.optBoolean("fail", false)) { dismissMenu(); onClose(); return }   // 読み取れなかったときは、裏の画面でメニューを見せる
+        if (m.optBoolean("done", false)) {
+            dismissMenu()
+            if (m.optBoolean("nav", false)) onClose()   // 別のページへ移動する項目のときは、再生画面を閉じる
+            return
+        }
+        val arr = m.optJSONArray("items") ?: return
+        if (arr.length() == 0) { dismissMenu(); onClose(); return }
+        val labels = Array(arr.length()) { i ->
+            val o = arr.optJSONObject(i)
+            (o?.optString("t") ?: "") + (if ((o?.optInt("s", 0) ?: 0) == 1) "   ›" else "")
+        }
+        dismissMenu()
+        val b = android.app.AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        b.setItems(labels) { _, which -> command("menuitem", which.toDouble()) }
+        b.setOnCancelListener { if (!menuSwitching) command("menucancel", Double.NaN) }
+        val d = b.create()
+        menuDialog = d
+        try { d.show() } catch (_: Exception) { menuDialog = null }
+    }
+
     /** ページから届いた状態(JSON)で、画面を更新する */
     fun update(json: String) {
         val o = try { JSONObject(json) } catch (_: Exception) { return }
+        o.optJSONObject("menu")?.let { showMenu(it); return }
         if (!o.optBoolean("ok", false)) {
             titleTv.text = "再生中の曲がありません"
             artistTv.text = ""

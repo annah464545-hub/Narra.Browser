@@ -442,21 +442,96 @@ try{
     if(a){ var b2=a.querySelector('[data-testid="more-button"]'); if(b2) return b2; }
     return null;
   }
+  // 再生中の曲のメニュー(「･･･」)を、アプリ側の再生画面の中で出す。
+  // Spotify 本体のメニューを(見えない状態で)開いて、項目の文字を読み取り、アプリ側の一覧に渡す。
+  // 一覧で項目を選ぶと、本体のメニューの同じ項目を押す。「›」付きの項目は、続きのメニューをもう一度一覧にする。
+  var tmItems=[], tmSig='', tmBtn=null;
+  function menuPush(obj){
+    try{ if(window.NarraSpPlayer && window.NarraSpPlayer.state) window.NarraSpPlayer.state(JSON.stringify({menu:obj})); }catch(e){}
+  }
+  function visMenus(){
+    var ms=document.querySelectorAll('[role="menu"]'), out=[];
+    for(var i=0;i<ms.length;i++){ var r=ms[i].getBoundingClientRect(); if(r.width>0 && r.height>0) out.push(ms[i]); }
+    return out;
+  }
+  function menuItemsOf(m){
+    var its=m.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]'), out=[];
+    for(var i=0;i<its.length;i++){ if(String(its[i].textContent||'').trim()) out.push(its[i]); }
+    return out;
+  }
+  function menuSigOf(its){
+    var a=[]; for(var i=0;i<its.length;i++) a.push(String(its[i].textContent||'').trim().slice(0,40));
+    return a.join('|');
+  }
+  function menuSend(m){
+    var its=menuItemsOf(m), arr=[];
+    for(var i=0;i<its.length;i++){
+      var it=its[i];
+      var sub=(it.getAttribute('aria-haspopup') || it.hasAttribute('aria-expanded'))?1:0;
+      arr.push({t:String(it.textContent||'').trim().slice(0,80),s:sub});
+    }
+    tmItems=its; tmSig=menuSigOf(its);
+    menuPush({items:arr});
+    log('メニューの項目を読み取り '+arr.length+'件');
+  }
   window.__narraTrackMenu=function(){
     var tries=0;
+    tmBtn=null;
     (function step(){
       try{
-        var b=playingMoreBtn();
-        if(b){
-          var x=Math.max(8,(window.innerWidth||480)-40), y=96;
-          b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,button:0}));
-          log('再生中の曲のメニューを開いた');
-          return;
+        var ms=visMenus();
+        for(var i=ms.length-1;i>=0;i--){ if(menuItemsOf(ms[i]).length){ menuSend(ms[i]); return; } }
+        if(!tmBtn || tries===0){
+          var b=playingMoreBtn();
+          if(b){
+            tmBtn=b;
+            var x=Math.max(8,(window.innerWidth||480)-40), y=96;
+            b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,button:0}));
+            log('再生中の曲のメニューを開いた');
+          } else if(tries===0){ var qb=queueBtn(); if(qb) pressBtn(qb); }
         }
-        if(tries===0){ var qb=queueBtn(); if(qb) pressBtn(qb); }
       }catch(e){}
-      if(++tries<8) setTimeout(step,500); else log('再生中の曲のメニューが見つかりません');
+      if(++tries<10) setTimeout(step,400);
+      else { tmBtn=null; log('再生中の曲のメニューを読み取れません'); menuPush({fail:true}); }
     })();
+  };
+  window.__narraMenuPick=function(idx){
+    try{
+      var it=tmItems[idx];
+      if(!it){ menuPush({done:true}); return; }
+      var p0=barePath(), before=visMenus();
+      fireMouse(it,'mouseover'); fireMouse(it,'mousedown'); fireMouse(it,'mouseup'); fireMouse(it,'click');
+      setTimeout(function(){
+        try{
+          var after=visMenus(), newest=null, i;
+          for(i=0;i<after.length;i++){ if(before.indexOf(after[i])<0 && menuItemsOf(after[i]).length) newest=after[i]; }
+          if(!newest && after.length){
+            var last=after[after.length-1];
+            if(menuItemsOf(last).length && menuSigOf(menuItemsOf(last))!==tmSig) newest=last;
+          }
+          if(newest){ menuSend(newest); return; }
+          menuPush({done:true,nav:(barePath()!==p0)});
+          log('メニューの項目を実行 '+idx);
+        }catch(e){ menuPush({done:true}); }
+      },700);
+    }catch(e){ menuPush({done:true}); }
+  };
+  window.__narraMenuCancel=function(){
+    try{
+      var ev=function(t){ return new KeyboardEvent(t,{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true}); };
+      var ms=visMenus();
+      for(var i=0;i<ms.length;i++){ ms[i].dispatchEvent(ev('keydown')); ms[i].dispatchEvent(ev('keyup')); }
+      document.dispatchEvent(ev('keydown')); document.dispatchEvent(ev('keyup'));
+      setTimeout(function(){
+        try{
+          if(visMenus().length){
+            var d=document.documentElement;
+            fireMouse(d,'mousedown'); fireMouse(d,'mouseup'); fireMouse(d,'click');
+          }
+        }catch(e){}
+      },300);
+      log('メニューを閉じた');
+    }catch(e){}
   };
   function panelOff(){
     if(!panelShown) return;
@@ -814,7 +889,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v19 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v20 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
