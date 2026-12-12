@@ -91,14 +91,17 @@ try{
     'html.narra-kb #narra-tabbar,html.narra-kb #narra-sheet,html.narra-kb [data-testid="now-playing-bar"]{display:none !important;}',
     'html.narra-kb .Root__top-container{bottom:0 !important;}',
     'html.narra-kb #narra-pv{bottom:0 !important;}',
-    // 「･･･」などで出るメニューを、大きな窓(画面の下から出る形)にして、押しやすくする
-    '#context-menu{position:fixed !important;left:10px !important;right:10px !important;top:auto !important;bottom:calc(var(--narra-tab-h,0px) + env(safe-area-inset-bottom,0px) + 12px) !important;width:auto !important;max-width:none !important;min-width:0 !important;max-height:72vh !important;overflow-y:auto !important;transform:none !important;z-index:2147483300 !important;border-radius:18px !important;box-shadow:0 8px 48px rgba(0,0,0,.75) !important;background:#282828 !important;}',
-    '#context-menu *{max-width:none !important;}',
-    '#context-menu ul,#context-menu [role="menu"]{width:100% !important;min-width:0 !important;max-height:none !important;}',
-    '#context-menu li,#context-menu [role="menuitem"],#context-menu [role="menuitemcheckbox"],#context-menu button,#context-menu a{min-height:58px !important;}',
-    '#context-menu button,#context-menu a,#context-menu [role="menuitem"]{padding-left:20px !important;padding-right:20px !important;}',
-    '#context-menu,#context-menu span,#context-menu p,#context-menu div,#context-menu button,#context-menu a{font-size:18px !important;}',
-    '#context-menu svg{width:26px !important;height:26px !important;}',
+    // 大きな独自のメニュー窓
+    '#narra-ctx{position:fixed;left:0;right:0;top:0;bottom:0;display:none;z-index:2147483400;font-family:system-ui,sans-serif;}',
+    'html.narra-ctx-on #narra-ctx{display:block;}',
+    '#narra-ctx .bd{position:absolute;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.5);}',
+    '#narra-ctx .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--narra-tab-h,0px) + env(safe-area-inset-bottom,0px) + 12px);max-height:72vh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#282828;border-radius:18px;box-shadow:0 8px 48px rgba(0,0,0,.75);padding:6px 0;}',
+    '#narra-ctx .it{display:flex;align-items:center;min-height:60px;padding:0 22px;font-size:18px;color:#fff;border-bottom:1px solid rgba(255,255,255,.06);box-sizing:border-box;}',
+    '#narra-ctx .it:last-child{border-bottom:0;}',
+    '#narra-ctx .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '#narra-ctx .it .s{color:#b3b3b3;font-size:24px;margin-left:12px;}',
+    '#narra-ctx .it:active{background:#3a3a3a;}',
+    'html.narra-ctx-on #context-menu,.narra-ctx-hide{opacity:0 !important;}',
     // 「･･･」(その他のオプション)のボタンを、大きく・押しやすくする
     '[data-testid="action-bar-row"] [data-testid="more-button"]{min-width:56px !important;min-height:56px !important;padding:0 12px !important;position:relative;}',
     '[data-testid="action-bar-row"] [data-testid="more-button"] svg{width:34px !important;height:34px !important;}',
@@ -467,22 +470,41 @@ try{
   // 再生中の曲のメニュー(「･･･」)を、アプリ側の再生画面の中で出す。
   // Spotify 本体のメニューを(見えない状態で)開いて、項目の文字を読み取り、アプリ側の一覧に渡す。
   // 一覧で項目を選ぶと、本体のメニューの同じ項目を押す。「›」付きの項目は、続きのメニューをもう一度一覧にする。
-  var tmItems=[], tmSig='', tmBtn=null;
+  var tmItems=[], tmSig='', tmBtn=null, tmActive=false;
   function menuPush(obj){
+    if(obj && (obj.done || obj.fail)) tmActive=false;
     try{ if(window.NarraSpPlayer && window.NarraSpPlayer.state) window.NarraSpPlayer.state(JSON.stringify({menu:obj})); }catch(e){}
   }
   function visMenus(){
-    var ms=document.querySelectorAll('[role="menu"]'), out=[];
+    var ms=document.querySelectorAll('[role="menu"],#context-menu'), out=[];
     for(var i=0;i<ms.length;i++){ var r=ms[i].getBoundingClientRect(); if(r.width>0 && r.height>0) out.push(ms[i]); }
-    return out;
+    // 入れ子になっているときは、内側だけにする
+    return out.filter(function(e){
+      for(var j=0;j<out.length;j++){ if(out[j]!==e && e.contains(out[j])) return false; }
+      return true;
+    });
+  }
+  // 項目の文字(1行目だけ。ショートカットのキー表示などは除く)
+  function itemLabel(it){
+    var t=String(it.innerText||it.textContent||'').split('\n');
+    for(var i=0;i<t.length;i++){ var x=t[i].trim(); if(x) return x.slice(0,80); }
+    return '';
   }
   function menuItemsOf(m){
-    var its=m.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]'), out=[];
-    for(var i=0;i<its.length;i++){ if(String(its[i].textContent||'').trim()) out.push(its[i]); }
+    var its=m.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]'), out=[], i;
+    if(!its.length) its=m.querySelectorAll('button,a[href],[tabindex="0"],[tabindex="-1"]');
+    var arr=[];
+    for(i=0;i<its.length;i++){ if(itemLabel(its[i])) arr.push(its[i]); }
+    // 入れ子のときは、内側の項目を残す
+    for(i=0;i<arr.length;i++){
+      var inner=false;
+      for(var j=0;j<arr.length;j++){ if(j!==i && arr[i].contains(arr[j])){ inner=true; break; } }
+      if(!inner) out.push(arr[i]);
+    }
     return out;
   }
   function menuSigOf(its){
-    var a=[]; for(var i=0;i<its.length;i++) a.push(String(its[i].textContent||'').trim().slice(0,40));
+    var a=[]; for(var i=0;i<its.length;i++) a.push(itemLabel(its[i]).slice(0,40));
     return a.join('|');
   }
   function menuSend(m){
@@ -490,7 +512,7 @@ try{
     for(var i=0;i<its.length;i++){
       var it=its[i];
       var sub=(it.getAttribute('aria-haspopup') || it.hasAttribute('aria-expanded'))?1:0;
-      arr.push({t:String(it.textContent||'').trim().slice(0,80),s:sub});
+      arr.push({t:itemLabel(it),s:sub});
     }
     tmItems=its; tmSig=menuSigOf(its);
     menuPush({items:arr});
@@ -498,7 +520,8 @@ try{
   }
   window.__narraTrackMenu=function(){
     var tries=0;
-    tmBtn=null;
+    tmBtn=null; tmActive=true;
+    setTimeout(function(){ tmActive=false; },30000);
     (function step(){
       try{
         var ms=visMenus();
@@ -539,6 +562,7 @@ try{
     }catch(e){ menuPush({done:true}); }
   };
   window.__narraMenuCancel=function(){
+    tmActive=false;
     try{
       var ev=function(t){ return new KeyboardEvent(t,{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true}); };
       var ms=visMenus();
@@ -555,6 +579,88 @@ try{
       log('メニューを閉じた');
     }catch(e){}
   };
+  // ---- 「･･･」などで出るメニューを、大きな独自の窓で出す ----
+  // Spotify 本体のメニュー(#context-menu)は見えなくして(開いたまま)、項目の文字を読み取り、
+  // 大きな窓(画面の下から出る形)に作り直す。項目を押すと、本体のメニューの同じ項目を押す。
+  var ctxOpen=false, ctxPicking=false, ctxItems=[], ctxSigS='', ctxEl=null, ctxSuppress=0;
+  function ctxBuild(){
+    if(ctxEl && document.body.contains(ctxEl)) return ctxEl;
+    var d=document.createElement('div'); d.id='narra-ctx';
+    d.innerHTML='<div class="bd"></div><div class="sheet"></div>';
+    document.body.appendChild(d); ctxEl=d; return d;
+  }
+  function ctxRender(m){
+    var its=menuItemsOf(m); if(!its.length) return false;
+    var box=ctxBuild(), sheet=box.querySelector('.sheet');
+    sheet.textContent='';
+    for(var i=0;i<its.length;i++){
+      var it=its[i], row=document.createElement('div'); row.className='it'; row.setAttribute('data-i',String(i));
+      var t=document.createElement('span'); t.className='t'; t.textContent=itemLabel(it); row.appendChild(t);
+      if(it.getAttribute('aria-haspopup') || it.hasAttribute('aria-expanded')){ var s=document.createElement('span'); s.className='s'; s.textContent='›'; row.appendChild(s); }
+      sheet.appendChild(row);
+    }
+    ctxItems=its; ctxSigS=menuSigOf(its); ctxOpen=true;
+    document.documentElement.classList.add('narra-ctx-on');
+    log('メニューを大きな窓で表示 '+its.length+'件');
+    return true;
+  }
+  function ctxClose(){
+    ctxOpen=false; ctxItems=[];
+    document.documentElement.classList.remove('narra-ctx-on');
+  }
+  function visMenusAll(){ return visMenus(); }
+  function ctxWatch(){
+    if(tmActive || ctxPicking) return;
+    var m=document.getElementById('context-menu'), vis=false;
+    if(m){ var r=m.getBoundingClientRect(); vis=(r.width>0 && r.height>0); }
+    if(!vis){ if(ctxOpen) ctxClose(); return; }
+    if(!ctxOpen && Date.now()>ctxSuppress){ ctxRender(m); }
+  }
+  function ctxPick(idx){
+    var it=ctxItems[idx]; if(!it) return;
+    ctxPicking=true;
+    var before=visMenusAll(), sig0=ctxSigS;
+    fireMouse(it,'mouseover'); fireMouse(it,'mousedown'); fireMouse(it,'mouseup'); fireMouse(it,'click');
+    setTimeout(function(){
+      ctxPicking=false;
+      try{
+        var after=visMenusAll(), newest=null, i;
+        for(i=0;i<after.length;i++){ if(before.indexOf(after[i])<0 && menuItemsOf(after[i]).length) newest=after[i]; }
+        if(newest){ newest.classList.add('narra-ctx-hide'); ctxRender(newest); return; }
+        var m=document.getElementById('context-menu');
+        if(m){
+          var r=m.getBoundingClientRect();
+          if(r.width>0 && r.height>0){
+            var its=menuItemsOf(m);
+            if(its.length && menuSigOf(its)!==sig0){ ctxRender(m); return; }
+          }
+        }
+      }catch(e){}
+      ctxClose();
+    },700);
+  }
+  function ctxCancel(){
+    ctxClose(); ctxSuppress=Date.now()+1500;
+    try{ window.__narraMenuCancel(); }catch(e){}
+  }
+  // 窓の中の操作は、Spotify 本体の「メニューの外を押した」という検出に届かないようにして、ここで処理する
+  ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click'].forEach(function(type){
+    window.addEventListener(type,function(e){
+      try{
+        var tg=e.target; if(!tg || !tg.closest) return;
+        if(!tg.closest('#narra-ctx')) return;
+        e.stopImmediatePropagation();
+        if(type==='mousedown') e.preventDefault();
+        if(type==='click'){
+          var row=tg.closest('.it');
+          if(row){ ctxPick(parseInt(row.getAttribute('data-i'),10)); }
+          else if(tg.closest('.bd')){ ctxCancel(); }
+        }
+      }catch(err){}
+    },true);
+  });
+  setInterval(function(){ try{ ctxWatch(); }catch(e){} },150);
+
   function panelOff(){
     if(!panelShown) return;
     panelShown=false; pvSig=''; pvNodes=[]; pvAct='';
@@ -913,7 +1019,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v22 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v23 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
