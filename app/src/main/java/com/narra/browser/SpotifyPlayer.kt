@@ -94,7 +94,7 @@ try{
     var pp=T('control-button-playpause'), rp=T('control-button-repeat'), sh=shuffleBtn(), lk=likeBtn();
     var rc=rp?rp.getAttribute('aria-checked'):'false';
     return {
-      ok:!!(title||img), t:txt(title), a:txt(by), c:img?(img.currentSrc||img.src||''):'',
+      ok:!!(title||img), t:txt(title), a:txt(by), c:img?(img.currentSrc||img.src||''):'', ad:!!window.__narraAdNow,
       pl:/一時停止|pause/i.test(lab(pp)),
       pos:txt(T('playback-position')), dur:txt(T('playback-duration')), f:frac(),
       sh:sh?(sh.getAttribute('aria-checked')==='true' || /無効|disable/i.test(lab(sh))):false,
@@ -436,7 +436,10 @@ class SpotifyPlayerView(
         likeBtn.text = if (liked) "♥" else "♡"
         likeBtn.setTextColor(if (liked) green else grey)
         val c = o.optString("c")
-        if (c.isNotEmpty() && c != coverUrl) {
+        if (o.optBoolean("ad", false)) {
+            // 広告のあいだは、広告の画像を出さずに、黒くしておく
+            if (coverUrl != "ad") { coverUrl = "ad"; cover.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK)) }
+        } else if (c.isNotEmpty() && c != coverUrl) {
             coverUrl = c
             loadCover(c)
         }

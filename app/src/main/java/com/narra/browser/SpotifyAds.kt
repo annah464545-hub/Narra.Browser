@@ -103,6 +103,20 @@ try{
     log('通常の再生に戻しました('+why+')');
   }
 
+  // ---- 広告の映像・画像を、黒く隠す(広告が始まった瞬間から、終わるまで) ----
+  var maskStyle=null;
+  var MASK_CSS='html.narra-ad [data-testid="cover-art-image"],html.narra-ad [data-testid="now-playing-widget"] img,html.narra-ad [data-testid="now-playing-widget-v2"] img,html.narra-ad [data-testid="npv-ad"] img,html.narra-ad video,html.narra-ad [data-testid*="-ad-"] img{visibility:hidden !important;}'+
+    'html.narra-ad [data-testid="cover-art-container"],html.narra-ad [data-testid="cover-art-button"]{background:#000 !important;}';
+  function setMask(on){
+    try{
+      var d=DOC();
+      if(on && !maskStyle){ maskStyle=d.createElement('style'); maskStyle.textContent=MASK_CSS; (d.head||d.documentElement).appendChild(maskStyle); }
+      if(d.documentElement) d.documentElement.classList.toggle('narra-ad',!!on);
+    }catch(e){}
+    try{ window.__narraAdNow=!!on; }catch(e){}
+    try{ window.top.__narraAdNow=!!on; }catch(e){}
+  }
+
   // ---- 状態の記録(広告を見逃したとき、原因をたどるため) ----
   var lastSample=0;
   function sample(){
@@ -213,16 +227,16 @@ try{
     var strong=(sig==='dom-testid' || sig==='dom-aria');
     if(!active){
       if(sig && !suppressed && (strong || posN>=2)){
-        active=true; since=Date.now(); count++;
+        active=true; since=Date.now(); count++; setMask(true);
         var pm0=playingNow();
         log('広告を検知('+sig+') #'+count+' モード='+MODE+' title='+String(DOC().title).slice(0,30)+' 長さ='+((pm0 && isFinite(pm0.duration))?pm0.duration.toFixed(1):'?')+'秒');
       }
     } else {
       if(!sig && negN>=2){
-        active=false;
+        active=false; setMask(false);
         restoreAll('広告の終了 '+(Math.round((Date.now()-since)/100)/10)+'秒');
       } else if(Date.now()-since>120000){
-        active=false; suppressed=true;
+        active=false; suppressed=true; setMask(false);
         restoreAll('120秒を超えたため、誤検知とみなして停止');
       }
     }
@@ -234,8 +248,21 @@ try{
       sample();
     }
   }
-  setInterval(tick,150);
-  ['playing','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
+  setInterval(tick,60);
+  // 再生中の表示(広告の目印)が書き換わった瞬間に、描画より前に検知する
+  try{
+    var mo=new MutationObserver(function(ms){
+      for(var i=0;i<ms.length;i++){
+        var t=ms[i].target, el=(t && t.nodeType===1)?t:(t?t.parentElement:null);
+        if(!el) continue;
+        var hit=false;
+        try{ hit=(el.tagName==='TITLE') || !!(el.closest && el.closest('[data-testid="now-playing-widget"],[data-testid="now-playing-widget-v2"],[data-testid="now-playing-bar"],footer')); }catch(e){}
+        if(hit){ try{ tick(); }catch(e){} break; }
+      }
+    });
+    mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','data-testid','src','disabled','aria-disabled']});
+  }catch(e){}
+  ['play','playing','loadstart','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
     try{ document.addEventListener(ev,function(){ try{ tick(); }catch(e){} },true); }catch(e){}
   });
   window.__narraAdSkipState=function(){ return {mode:MODE, active:active, count:count, suppressed:suppressed, adMsgs:adMsgs, adIds:adIds.length}; };

@@ -257,16 +257,22 @@ try{
   // 今歌っている行を推定する。
   //  1) 行の文字の色・太さ・クラスが、両隣と違っていて、隣より明るい行 = 今の行
   //  2) それで決まらないときは、行ごとの状態クラス(過去/今/これから)の並びから、真ん中の1かたまりを選ぶ
+  var lyKnown={};
   function lyInfo(el){
+    var cn=String(el.className||'');
+    if(el.__lyCls!==cn){ el.__lyCls=cn; el.__lyT=Date.now(); }
     var t=el.firstElementChild||el, cs=null, b=0;
-    try{ cs=getComputedStyle(t); }catch(e){ return {k:'',b:0}; }
+    try{ cs=getComputedStyle(t); }catch(e){ return {k:cn,b:0}; }
     var m=/rgba?\(([^)]+)\)/.exec(cs.color||'');
     if(m){
       var p=m[1].split(',').map(parseFloat), a=(p.length>3 && !isNaN(p[3]))?p[3]:1;
       b=(0.2126*p[0]+0.7152*p[1]+0.0722*p[2])/255*a;
     }
     var op=parseFloat(cs.opacity); if(!isNaN(op)) b*=op;
-    return {k:cs.color+'|'+cs.opacity+'|'+cs.fontWeight+'|'+String(el.className||''),b:b};
+    // クラスが変わって間もない(色が変化の途中の)ときは、そのクラスで前に安定していたときの明るさを使う
+    if(Date.now()-(el.__lyT||0)>900) lyKnown[cn]=b;
+    else if(lyKnown[cn]!==undefined) b=lyKnown[cn];
+    return {k:cn,b:b};
   }
   var lyLogN=0;
   function lyActive(ls){
@@ -374,9 +380,13 @@ try{
       }
       log('歌詞の行数 '+arr.length);
     }
-    // 今歌っている行を目立たせて、そこへ自動で動く
-    var act=lyActive(ls), akey=act.join(',');
-    var tt2=document.getElementById('narra-panelttl'); if(tt2) tt2.textContent='歌詞 ('+arr.length+'行'+(act.length?' / 今'+(act[0]+1):'')+')';
+    lyApplyAct(ls,arr.length);
+  }
+  // 今歌っている行を目立たせて、そこへ自動で動く(歌詞の行のクラスが変わったら、すぐに呼ぶ)
+  function lyApplyAct(ls,n){
+    var act=lyActive(ls), akey=act.join(','), i;
+    var tt2=document.getElementById('narra-panelttl'); if(tt2) tt2.textContent='歌詞 ('+n+'行'+(act.length?' / 今'+(act[0]+1):'')+')';
+    var body=pvBody();
     if(akey!==pvAct){
       pvAct=akey;
       for(i=0;i<pvNodes.length;i++){
@@ -384,13 +394,29 @@ try{
         pvNodes[i].classList.toggle('on',on);
         pvNodes[i].classList.toggle('dim',act.length>0 && !on);
       }
-      if(act.length && pvNodes[act[0]] && Date.now()-pvUserT>5000){
+      if(body && act.length && pvNodes[act[0]] && Date.now()-pvUserT>5000){
         var nr=pvNodes[act[0]].getBoundingClientRect(), br=body.getBoundingClientRect();
         var to=body.scrollTop+(nr.top-br.top)-body.clientHeight/2+nr.height/2;
         try{ body.scrollTo({top:Math.max(0,to),behavior:'smooth'}); }catch(e){ body.scrollTop=Math.max(0,to); }
       }
     }
   }
+  var lyObs=null, lyRaf=0;
+  function lyWatchStart(){
+    lyWatchStop();
+    var a=panelEl(); if(!a || typeof MutationObserver!=='function') return;
+    try{
+      lyObs=new MutationObserver(function(){
+        if(lyRaf) return;
+        lyRaf=requestAnimationFrame(function(){
+          lyRaf=0;
+          try{ if(panelShown && panelKind==='lyrics' && pvNodes.length){ var ls=lyricLines(); if(ls.length===pvNodes.length) lyApplyAct(ls,ls.length); } }catch(e){}
+        });
+      });
+      lyObs.observe(a,{attributes:true,attributeFilter:['class'],subtree:true});
+    }catch(e){ lyObs=null; }
+  }
+  function lyWatchStop(){ try{ if(lyObs) lyObs.disconnect(); }catch(e){} lyObs=null; }
   function playQueueRow(gi,ri){
     var q=document.getElementById('queue-panel'); if(!q) return;
     var gs=q.querySelectorAll('ul[role="treegrid"]'); if(!gs[gi]) return;
@@ -450,7 +476,7 @@ try{
         else log('右パネルを開くボタンが見つかりません '+panelKind+' '+panelClicks+'回目');
       }
     }
-    if(panelKind==='queue') renderQueue(body); else { panelReveal(); renderLyrics(body); }
+    if(panelKind==='queue') renderQueue(body); else { panelReveal(); renderLyrics(body); if(!lyObs && pvNodes.length) lyWatchStart(); }
   }
   // 再生中の曲のメニュー(「･･･」)を開く。右パネル(次に再生)の「再生中」の行の「･･･」を押す
   function playingMoreBtn(){
@@ -660,8 +686,13 @@ try{
     },true);
   });
   setInterval(function(){ try{ ctxWatch(); }catch(e){} },150);
+  // 歌詞の強調は、100ミリ秒ごとにも確認する(変化の検知が遅れないように)
+  setInterval(function(){
+    try{ if(panelShown && panelKind==='lyrics' && pvNodes.length){ var ls=lyricLines(); if(ls.length===pvNodes.length) lyApplyAct(ls,ls.length); } }catch(e){}
+  },100);
 
   function panelOff(){
+    lyWatchStop();
     if(!panelShown) return;
     panelShown=false; pvSig=''; pvNodes=[]; pvAct='';
     document.documentElement.classList.remove('narra-pv-on');
@@ -677,6 +708,7 @@ try{
       var body=pvBody(); if(body) pvMsg(body,(panelKind==='queue')?'次に再生の一覧を読み込み中…':'歌詞を読み込み中…');
       document.documentElement.classList.add('narra-pv-on');
       keepScreen(panelKind==='lyrics');
+      lyWatchStop();
       panelTick();
       log('歌詞・プレイリストの表示を開いた '+panelKind);
     }catch(e){ log('表示エラー '+e); }
@@ -1019,7 +1051,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v23 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v24 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
