@@ -257,19 +257,19 @@ try{
 
   // ---- 監視ループ ----
   var posN=0, negN=0, active=false, since=0, suppressed=false, count=0;
-  function tick(fast){
+  function tick(){
     var sig='';
     try{ sig=detect(); }catch(e){}
-    if(fast!==true){ if(sig){ posN++; negN=0; } else { negN++; posN=0; } }
+    if(sig){ posN++; negN=0; } else { negN++; posN=0; }
     var strong=(sig==='dom-testid' || sig==='dom-aria');
     if(!active){
-      if(sig && !suppressed && (strong || (fast!==true && posN>=3))){
+      if(sig && !suppressed && (strong || posN>=2)){
         active=true; since=Date.now(); count++; setMask(true);
         var pm0=playingNow();
         log('広告を検知('+sig+') #'+count+' モード='+MODE+' title='+String(DOC().title).slice(0,30)+' 長さ='+((pm0 && isFinite(pm0.duration))?pm0.duration.toFixed(1):'?')+'秒');
       }
     } else {
-      if(fast!==true && !sig && negN>=7){
+      if(!sig && negN>=2){
         active=false; setMask(false);
         restoreAll('広告の終了 '+(Math.round((Date.now()-since)/100)/10)+'秒');
       } else if(Date.now()-since>120000){
@@ -282,25 +282,12 @@ try{
       var m=allMedia();
       for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.paused || el.__nsSaved) applyAd(el); }
     } else {
-      if(fast!==true) sample();
+      sample();
     }
   }
-  setInterval(tick,60);
-  // 再生中の表示(広告の目印)が書き換わった瞬間に、描画より前に検知する
-  try{
-    var mo=new MutationObserver(function(ms){
-      for(var i=0;i<ms.length;i++){
-        var t=ms[i].target, el=(t && t.nodeType===1)?t:(t?t.parentElement:null);
-        if(!el) continue;
-        var hit=false;
-        try{ hit=(el.tagName==='TITLE') || !!(el.closest && el.closest('[data-testid="now-playing-widget"],[data-testid="now-playing-widget-v2"],[data-testid="now-playing-bar"],footer')); }catch(e){}
-        if(hit){ try{ tick(true); }catch(e){} break; }
-      }
-    });
-    mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','data-testid','src','disabled','aria-disabled']});
-  }catch(e){}
-  ['play','playing','loadstart','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
-    try{ document.addEventListener(ev,function(){ try{ tick(true); }catch(e){} },true); }catch(e){}
+  setInterval(tick,150);
+  ['playing','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
+    try{ document.addEventListener(ev,function(){ try{ tick(); }catch(e){} },true); }catch(e){}
   });
   window.__narraAdSkipState=function(){ return {mode:MODE, active:active, count:count, suppressed:suppressed, adMsgs:adMsgs, adIds:adIds.length}; };
   log('広告スキップを開始 モード='+MODE+(window===window.top?' (本体フレーム)':' (子フレーム)')+' / ID収集用ブリッジ='+(typeof NarraSpotAd!=='undefined'?'有':'無'));
