@@ -492,6 +492,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ 広告中の黒い四角
+    private var adMaskView: View? = null
+
+    /** 広告のあいだ、ミニプレーヤーのジャケット画像の位置に、アプリ側の黒い四角を重ねる(ページの表示は変えない) */
+    private fun applyAdMask(wv: WebView, json: String) {
+        try {
+            val o = JSONObject(json).optJSONObject("adMask")
+            val shown = o != null && currentTab()?.webView === wv && wv.width > 0
+            if (!shown) { adMaskView?.visibility = View.GONE; return }
+            val vw = o!!.optDouble("vw", 0.0)
+            if (vw <= 0.0) return
+            val k = wv.width / vw
+            val lp = FrameLayout.LayoutParams(
+                (o.optDouble("w") * k).toInt().coerceAtLeast(1),
+                (o.optDouble("h") * k).toInt().coerceAtLeast(1)
+            )
+            lp.leftMargin = (o.optDouble("x") * k).toInt()
+            lp.topMargin = (o.optDouble("y") * k).toInt()
+            var v = adMaskView
+            if (v == null) {
+                v = View(this)
+                v.setBackgroundColor(Color.BLACK)
+                adMaskView = v
+            }
+            if (v.parent !== content) {
+                (v.parent as? ViewGroup)?.removeView(v)
+                content.addView(v, lp)
+            } else {
+                v.layoutParams = lp
+            }
+            v.visibility = View.VISIBLE
+            v.bringToFront()
+        } catch (_: Exception) { }
+    }
+
     // ------------------------------------------------------------------ タブ
     private fun openNewTab(url: String, select: Boolean = true) {
         val t = BrowserTab(nextId++, url)
@@ -654,7 +689,7 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
-        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
+        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)

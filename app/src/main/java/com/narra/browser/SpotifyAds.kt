@@ -80,7 +80,7 @@ try{
   // ---- 早送り / 元に戻す ----
   function applyAd(el){
     var s=el.__nsSaved;
-    if(!s){ s=el.__nsSaved={m:(el.__nsSkipMuted?false:el.muted), r:el.playbackRate, seeked:false, t:Date.now()}; }
+    if(!s){ s=el.__nsSaved={m:el.muted, r:el.playbackRate, seeked:false, t:Date.now()}; }
     try{ if(MODE!==3 && !el.muted) el.muted=true; }catch(e){}
     try{ if(el.playbackRate!==16) el.playbackRate=16; }catch(e){ try{ el.playbackRate=8; }catch(e2){} }
     if(MODE===2 && !s.seeked && Date.now()-s.t>1200){
@@ -103,56 +103,26 @@ try{
     log('通常の再生に戻しました('+why+')');
   }
 
-  // ---- 広告の映像・画像を、黒く隠す(広告が始まった瞬間から、終わるまで) ----
-  var maskStyle=null;
-  // 注意: video や img の visibility / opacity は変えない(広告の映像が見えない状態だと、Spotify が広告を止めてしまうため)。
-  //       上に黒い膜を重ねるだけにする。
-  var MASK_CSS='html.narra-ad [data-testid="cover-art-container"]{position:relative !important;}'+
-    'html.narra-ad [data-testid="cover-art-container"]::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;background:#000;z-index:9;}';
-  function setMask(on){
+  // ---- 広告のジャケット画像を、黒く隠す ----
+  // 注意: ページの中(DOM)の表示は、一切変えない。隠したり、上に重ねたりすると、Spotify が
+  //       「広告が見えていない」と判断して、広告が終わらなくなるため。
+  //       代わりに、アプリ側の黒い四角を、ミニプレーヤーのジャケット画像の位置に重ねる(ページからは見えない)。
+  function postMask(on){
     try{
-      var d=DOC();
-      if(on && !maskStyle){ maskStyle=d.createElement('style'); maskStyle.textContent=MASK_CSS; (d.head||d.documentElement).appendChild(maskStyle); }
-      if(d.documentElement) d.documentElement.classList.toggle('narra-ad',!!on);
+      if(!window.NarraSpPlayer || !window.NarraSpPlayer.state) return;
+      var o=null;
+      if(on){
+        var c=document.querySelector('[data-testid="cover-art-container"]');
+        if(c){ var r=c.getBoundingClientRect(); if(r.width>0 && r.height>0) o={x:r.left,y:r.top,w:r.width,h:r.height,vw:window.innerWidth||480}; }
+      }
+      window.NarraSpPlayer.state(JSON.stringify({adMask:o}));
     }catch(e){}
+  }
+  function setMask(on){
     try{ window.__narraAdNow=!!on; }catch(e){}
     try{ window.top.__narraAdNow=!!on; }catch(e){}
+    postMask(on);
   }
-
-  // ---- 曲を飛ばしたとき(次へ/前へ)の、出だしの雑音を、一瞬だけミュートする ----
-  //  ボタンを押した瞬間にミュートして、次の曲の再生が始まってから、少し(TAIL)だけ待って戻す。
-  //  (自然に次の曲へ進むときは、何もしない。曲の頭が欠けるため)
-  var SKIP_TAIL=260, skipT=0, skipLoaded=false, skipTimer=0;
-  function skipUnmute(){
-    try{
-      var m=allMedia();
-      for(var i=0;i<m.length;i++){ var el=m[i]; if(el.__nsSkipMuted){ el.__nsSkipMuted=false; if(!active && !el.__nsSaved) el.muted=false; } }
-    }catch(e){}
-    skipT=0; skipLoaded=false;
-  }
-  function skipMute(){
-    skipT=Date.now(); skipLoaded=false;
-    try{
-      var m=allMedia();
-      for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.muted && !el.__nsSaved && !el.__nsSkipMuted){ el.__nsSkipMuted=true; el.muted=true; } }
-    }catch(e){}
-    clearTimeout(skipTimer);
-    skipTimer=setTimeout(skipUnmute,2500);   // 念のため、2.5秒で必ず戻す
-  }
-  try{
-    document.addEventListener('click',function(e){
-      try{
-        var t=e.target;
-        if(t && t.closest && t.closest('[data-testid="control-button-skip-forward"],[data-testid="control-button-skip-back"]')) skipMute();
-      }catch(er){}
-    },true);
-    ['emptied','loadstart','loadedmetadata'].forEach(function(ev){
-      document.addEventListener(ev,function(){ if(skipT) skipLoaded=true; },true);
-    });
-    document.addEventListener('playing',function(){
-      if(skipT && skipLoaded){ clearTimeout(skipTimer); skipTimer=setTimeout(skipUnmute,SKIP_TAIL); }
-    },true);
-  }catch(e){}
 
   // ---- 状態の記録(広告を見逃したとき、原因をたどるため) ----
   var lastSample=0;
@@ -284,6 +254,7 @@ try{
     } else {
       sample();
     }
+    if(active) postMask(true);
   }
   setInterval(tick,150);
   ['playing','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
