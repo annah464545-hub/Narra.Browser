@@ -107,6 +107,7 @@ try{
   // 注意: ページの中(DOM)の表示は、一切変えない。隠したり、上に重ねたりすると、Spotify が
   //       「広告が見えていない」と判断して、広告が終わらなくなるため。
   //       代わりに、アプリ側の黒い四角を、ミニプレーヤーのジャケット画像の位置に重ねる(ページからは見えない)。
+  var maskHoldUntil=0;
   function postMask(on){
     try{
       if(!window.NarraSpPlayer || !window.NarraSpPlayer.state) return;
@@ -234,16 +235,16 @@ try{
     var strong=(sig==='dom-testid' || sig==='dom-aria');
     if(!active){
       if(sig && !suppressed && (strong || posN>=2)){
-        active=true; since=Date.now(); count++; setMask(true);
+        active=true; since=Date.now(); count++; maskHoldUntil=0; setMask(true);
         var pm0=playingNow();
         log('広告を検知('+sig+') #'+count+' モード='+MODE+' title='+String(DOC().title).slice(0,30)+' 長さ='+((pm0 && isFinite(pm0.duration))?pm0.duration.toFixed(1):'?')+'秒');
       }
     } else {
       if(!sig && negN>=2){
-        active=false; setMask(false);
+        active=false; maskHoldUntil=Date.now()+1500;
         restoreAll('広告の終了 '+(Math.round((Date.now()-since)/100)/10)+'秒');
       } else if(Date.now()-since>120000){
-        active=false; suppressed=true; setMask(false);
+        active=false; suppressed=true; maskHoldUntil=0; setMask(false);
         restoreAll('120秒を超えたため、誤検知とみなして停止');
       }
     }
@@ -254,7 +255,15 @@ try{
     } else {
       sample();
     }
-    if(active) postMask(true);
+    if(active){ postMask(true); }
+    else if(maskHoldUntil){
+      // 広告が終わった直後: 続けて2つ目の広告が来ることがあるので、黒い四角は、
+      // 普通の曲(長さ60秒以上で再生中)が始まったと分かるか、1.5秒たつまで残す
+      var pmH=null; try{ pmH=playingNow(); }catch(e){}
+      var dH=pmH?pmH.duration:0;
+      if(Date.now()>maskHoldUntil || (!sig && isFinite(dH) && dH>=60)){ maskHoldUntil=0; setMask(false); }
+      else postMask(true);
+    }
   }
   setInterval(tick,150);
   ['playing','loadedmetadata','durationchange','emptied','ratechange'].forEach(function(ev){
