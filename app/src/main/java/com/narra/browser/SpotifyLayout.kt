@@ -757,6 +757,28 @@ try{
   //  2) 新しい曲が読み込まれて、再生位置が SK_POS 秒に達したら、ミュートを戻す(最長 SK_MAX ミリ秒で必ず戻す)
   //  自然に次の曲へ進むときは、何もしない(曲の頭が欠けるため)。
   var SK_POS=0.30, SK_MAX=2500;
+  // 押した瞬間に音を一気に切ると、切れ目に雑音が乗ることがあるので、ボタンの処理を SK_FADE ミリ秒だけ待って、
+  // その間に音量を下げてから(フェードアウト)、本来の「次へ/前へ」を実行する。0 にすると、待たずに実行する。
+  var SK_FADE=70, skReplay=false, skRec=[], skRecT0=0, skRecOn=false;
+  var SK_EVS=['pause','play','playing','seeking','seeked','ratechange','volumechange','emptied','loadstart','loadedmetadata','ended','waiting','stalled','abort'];
+  // 曲送りの前後 2 秒間に、音声の要素で何が起きたかを記録する(雑音の原因をたどるため)
+  function skRecAttach(el){
+    if(el.__skRec) return; el.__skRec=1;
+    SK_EVS.forEach(function(ev){
+      try{
+        el.addEventListener(ev,function(){
+          if(!skRecOn) return;
+          var t=Date.now()-skRecT0; if(t>2200 || skRec.length>=40) return;
+          skRec.push('+'+t+'ms '+ev+' ct='+(+el.currentTime).toFixed(2)+' r='+el.playbackRate+' v='+(+el.volume).toFixed(2)+' m='+(el.muted?1:0)+' p='+(el.paused?1:0));
+        },true);
+      }catch(e){}
+    });
+  }
+  function skRecStart(){
+    skRec=[]; skRecT0=Date.now(); skRecOn=true;
+    var a=skAll(); for(var i=0;i<a.length;i++) skRecAttach(a[i]);
+    setTimeout(function(){ skRecOn=false; log('曲送りの間のイベント('+skRec.length+'件) '+skRec.join(' | ')); },2300);
+  }
   var skMedia=[], skMuted=[], skT=0, skTimer=0;
   try{
     var skOrigPlay=HTMLMediaElement.prototype.play;
@@ -773,7 +795,7 @@ try{
   function skRelease(why){
     for(var i=0;i<skMuted.length;i++){
       var m=skMuted[i];
-      try{ m.el.__nsSkipMuted=false; m.el.muted=false; }catch(e){}
+      try{ m.el.__nsSkipMuted=false; m.el.muted=false; if(m.el.__skVol!==undefined){ m.el.volume=m.el.__skVol; delete m.el.__skVol; } }catch(e){}
     }
     if(skMuted.length) log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms');
     skMuted=[]; clearInterval(skTimer); skTimer=0;
@@ -810,10 +832,30 @@ try{
     log('曲送り: ミュート開始 '+skMuted.length+'個');
     if(skMuted.length){ clearInterval(skTimer); skTimer=setInterval(skPoll,40); }
   }
+  function skFadeThenClick(btn){
+    var pl=[], all=skAll(), i;
+    for(i=0;i<all.length;i++){
+      var el=all[i];
+      try{ if(!el.paused && !el.muted && !el.__nsSaved){ if(el.__skVol===undefined) el.__skVol=el.volume; pl.push(el); } }catch(e){}
+    }
+    skRecStart();
+    var replay=function(){ skReplay=true; try{ btn.click(); }catch(e){} skReplay=false; };
+    if(!pl.length || SK_FADE<=0){ replay(); return; }
+    var steps=7, n=0;
+    var iv=setInterval(function(){
+      n++;
+      for(var k=0;k<pl.length;k++){ try{ pl[k].volume=Math.max(0,pl[k].__skVol*(1-n/steps)); }catch(e){} }
+      if(n>=steps){ clearInterval(iv); replay(); }
+    },Math.max(5,Math.round(SK_FADE/steps)));
+  }
   document.addEventListener('click',function(e){
     try{
-      var t=e.target;
-      if(t && t.closest && t.closest('[data-testid="control-button-skip-forward"],[data-testid="control-button-skip-back"]')) skStart();
+      var t=e.target; if(!t || !t.closest) return;
+      var b=t.closest('[data-testid="control-button-skip-forward"],[data-testid="control-button-skip-back"]');
+      if(!b) return;
+      if(skReplay){ skStart(); return; }          // やり直しのクリック: ミュートを開始して、そのまま通す
+      if(SK_FADE>0){ e.stopImmediatePropagation(); e.preventDefault(); skFadeThenClick(b); return; }
+      skRecStart(); skStart();
     }catch(er){}
   },true);
 
@@ -1116,7 +1158,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v25 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v26 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
