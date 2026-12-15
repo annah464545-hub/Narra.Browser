@@ -798,7 +798,7 @@ class MainActivity : ComponentActivity() {
             if (Prefs.spotifyAdMode != 0 && !request.isForMainFrame) {
                 val ph = tab.pageHost ?: ""
                 if (ph == "spotify.com" || ph.endsWith(".spotify.com")) {
-                    try { SpotifyAdSilence.intercept(request)?.let { return it } } catch (_: Exception) { }
+                    try { SpotifyAdSilence.intercept(request)?.let { r -> view.post { try { view.evaluateJavascript("window.__narraAdHit&&window.__narraAdHit()", null) } catch (_: Exception) { } }; return r } } catch (_: Exception) { }
                 }
             }
             if (!Prefs.adBlock || request.isForMainFrame) return null

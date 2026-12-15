@@ -55,7 +55,20 @@ try{
   function nextBtn(){ return DOC().querySelector('[data-testid="control-button-skip-forward"]'); }
   function btnDisabled(b){ return !!b && (b.disabled===true || b.getAttribute('aria-disabled')==='true'); }
   function trackLink(w){ try{ return w ? w.querySelector('a[data-testid="context-item-link"]') : null; }catch(e){ return null; } }
+  // アプリ側が、広告の音声の通信を無音に差し替えたときに呼ばれる(ページの表示では見分けられない広告の目印)
+  var nativeHitT=0;
+  window.__narraAdHit=function(){ nativeHitT=Date.now(); try{ tick(); }catch(e){} };
+  function nativeSig(){
+    if(!nativeHitT) return false;
+    if(Date.now()-nativeHitT<4000) return true;
+    // 差し替えから4秒たったあとは、普通の曲(長さ30秒以上)が再生中になるまで、広告とみなす
+    var el=null; try{ el=playingNow(); }catch(e){}
+    var d=el?el.duration:0;
+    if(el && isFinite(d) && d>=30){ nativeHitT=0; return false; }
+    return true;
+  }
   function detect(){
+    if(nativeSig()) return 'native';
     var w=widget();
     if(w){
       try{ if(w.querySelector('[data-testid*="-ad-"],[data-testid*="ad-title"],[data-testid*="ad-subtitle"]')) return 'dom-testid'; }catch(e){}
@@ -232,7 +245,7 @@ try{
     var sig='';
     try{ sig=detect(); }catch(e){}
     if(sig){ posN++; negN=0; } else { negN++; posN=0; }
-    var strong=(sig==='dom-testid' || sig==='dom-aria');
+    var strong=(sig==='dom-testid' || sig==='dom-aria' || sig==='native');
     if(!active){
       if(sig && !suppressed && (strong || posN>=2)){
         active=true; since=Date.now(); count++; maskHoldUntil=0; setMask(true);
