@@ -55,28 +55,7 @@ try{
   function nextBtn(){ return DOC().querySelector('[data-testid="control-button-skip-forward"]'); }
   function btnDisabled(b){ return !!b && (b.disabled===true || b.getAttribute('aria-disabled')==='true'); }
   function trackLink(w){ try{ return w ? w.querySelector('a[data-testid="context-item-link"]') : null; }catch(e){ return null; } }
-  // アプリ側が、広告の音声の通信を無音に差し替えたときに呼ばれる(ページの表示では見分けられない広告の目印)
-  var nativeHitT=0;
-  window.__narraAdHit=function(){ nativeHitT=Date.now(); try{ tick(); }catch(e){} };
-  function nativeSig(){
-    if(!nativeHitT) return false;
-    var age=Date.now()-nativeHitT;
-    // 普通の曲(長さ30秒以上)が再生中になったら、差し替えから1秒以上たっていれば、広告は終わったとみなす
-    var el=null; try{ el=playingNow(); }catch(e){}
-    var d=el?el.duration:0;
-    if(el && isFinite(d) && d>=30 && age>1000){ nativeHitT=0; return false; }
-    return age<15000;   // 念のため、15秒で打ち切る
-  }
-  // ページの表示で見分けられる広告を優先する。見分けられないときだけ、アプリ側の知らせ(native)を使う。
-  // native のときは、画像を隠すだけで、再生(音量・速度・位置)には一切触れない
-  // (画像付きの広告は、早送りなどをすると、広告が終わらなくなることがあるため)
   function detect(){
-    var s0=detectPage();
-    if(s0) return s0;
-    if(nativeSig()) return 'native';
-    return '';
-  }
-  function detectPage(){
     var w=widget();
     if(w){
       try{ if(w.querySelector('[data-testid*="-ad-"],[data-testid*="ad-title"],[data-testid*="ad-subtitle"]')) return 'dom-testid'; }catch(e){}
@@ -122,28 +101,6 @@ try{
       el.__nsSaved=null;
     }
     log('通常の再生に戻しました('+why+')');
-  }
-
-  // ---- 広告のジャケット画像を、黒く隠す ----
-  // 注意: ページの中(DOM)の表示は、一切変えない。隠したり、上に重ねたりすると、Spotify が
-  //       「広告が見えていない」と判断して、広告が終わらなくなるため。
-  //       代わりに、アプリ側の黒い四角を、ミニプレーヤーのジャケット画像の位置に重ねる(ページからは見えない)。
-  var maskHoldUntil=0;
-  function postMask(on){
-    try{
-      if(!window.NarraSpPlayer || !window.NarraSpPlayer.state) return;
-      var o=null;
-      if(on){
-        var c=document.querySelector('[data-testid="cover-art-container"]');
-        if(c){ var r=c.getBoundingClientRect(); if(r.width>0 && r.height>0) o={x:r.left,y:r.top,w:r.width,h:r.height,vw:window.innerWidth||480}; }
-      }
-      window.NarraSpPlayer.state(JSON.stringify({adMask:o}));
-    }catch(e){}
-  }
-  function setMask(on){
-    try{ window.__narraAdNow=!!on; }catch(e){}
-    try{ window.top.__narraAdNow=!!on; }catch(e){}
-    postMask(on);
   }
 
   // ---- 状態の記録(広告を見逃したとき、原因をたどるため) ----
@@ -253,39 +210,28 @@ try{
     var sig='';
     try{ sig=detect(); }catch(e){}
     if(sig){ posN++; negN=0; } else { negN++; posN=0; }
-    var strong=(sig==='dom-testid' || sig==='dom-aria' || sig==='native');
+    var strong=(sig==='dom-testid' || sig==='dom-aria');
     if(!active){
       if(sig && !suppressed && (strong || posN>=2)){
-        active=true; since=Date.now(); count++; maskHoldUntil=0; setMask(true);
+        active=true; since=Date.now(); count++;
         var pm0=playingNow();
         log('広告を検知('+sig+') #'+count+' モード='+MODE+' title='+String(DOC().title).slice(0,30)+' 長さ='+((pm0 && isFinite(pm0.duration))?pm0.duration.toFixed(1):'?')+'秒');
       }
     } else {
       if(!sig && negN>=2){
-        active=false; maskHoldUntil=Date.now()+1500;
+        active=false;
         restoreAll('広告の終了 '+(Math.round((Date.now()-since)/100)/10)+'秒');
       } else if(Date.now()-since>120000){
-        active=false; suppressed=true; maskHoldUntil=0; setMask(false);
+        active=false; suppressed=true;
         restoreAll('120秒を超えたため、誤検知とみなして停止');
       }
     }
     if(!sig && suppressed && negN>=2) suppressed=false;
     if(active){
-      if(sig!=='native'){
-        var m=allMedia();
-        for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.paused || el.__nsSaved) applyAd(el); }
-      }
+      var m=allMedia();
+      for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.paused || el.__nsSaved) applyAd(el); }
     } else {
       sample();
-    }
-    if(active){ postMask(true); }
-    else if(maskHoldUntil){
-      // 広告が終わった直後: 続けて2つ目の広告が来ることがあるので、黒い四角は、
-      // 普通の曲(長さ60秒以上で再生中)が始まったと分かるか、1.5秒たつまで残す
-      var pmH=null; try{ pmH=playingNow(); }catch(e){}
-      var dH=pmH?pmH.duration:0;
-      if(Date.now()>maskHoldUntil || (!sig && isFinite(dH) && dH>=60)){ maskHoldUntil=0; setMask(false); }
-      else postMask(true);
     }
   }
   setInterval(tick,150);
