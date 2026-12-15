@@ -60,15 +60,23 @@ try{
   window.__narraAdHit=function(){ nativeHitT=Date.now(); try{ tick(); }catch(e){} };
   function nativeSig(){
     if(!nativeHitT) return false;
-    if(Date.now()-nativeHitT<4000) return true;
-    // 差し替えから4秒たったあとは、普通の曲(長さ30秒以上)が再生中になるまで、広告とみなす
+    var age=Date.now()-nativeHitT;
+    // 普通の曲(長さ30秒以上)が再生中になったら、差し替えから1秒以上たっていれば、広告は終わったとみなす
     var el=null; try{ el=playingNow(); }catch(e){}
     var d=el?el.duration:0;
-    if(el && isFinite(d) && d>=30){ nativeHitT=0; return false; }
-    return true;
+    if(el && isFinite(d) && d>=30 && age>1000){ nativeHitT=0; return false; }
+    return age<15000;   // 念のため、15秒で打ち切る
   }
+  // ページの表示で見分けられる広告を優先する。見分けられないときだけ、アプリ側の知らせ(native)を使う。
+  // native のときは、画像を隠すだけで、再生(音量・速度・位置)には一切触れない
+  // (画像付きの広告は、早送りなどをすると、広告が終わらなくなることがあるため)
   function detect(){
+    var s0=detectPage();
+    if(s0) return s0;
     if(nativeSig()) return 'native';
+    return '';
+  }
+  function detectPage(){
     var w=widget();
     if(w){
       try{ if(w.querySelector('[data-testid*="-ad-"],[data-testid*="ad-title"],[data-testid*="ad-subtitle"]')) return 'dom-testid'; }catch(e){}
@@ -263,8 +271,10 @@ try{
     }
     if(!sig && suppressed && negN>=2) suppressed=false;
     if(active){
-      var m=allMedia();
-      for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.paused || el.__nsSaved) applyAd(el); }
+      if(sig!=='native'){
+        var m=allMedia();
+        for(var i=0;i<m.length;i++){ var el=m[i]; if(!el.paused || el.__nsSaved) applyAd(el); }
+      }
     } else {
       sample();
     }
