@@ -752,6 +752,71 @@ try{
   }
   function toggleSheet(){ if(sheet) sheet.style.display=(sheet.style.display==='block')?'none':'block'; status(); }
   function hideSheet(){ if(sheet) sheet.style.display='none'; }
+  // ---- 曲送り(次へ/前へ)した直後の、出だしの「キュルッ」という雑音を、一瞬だけミュートする ----
+  //  1) 「次へ」「前へ」のボタンを押した瞬間に、再生中の音を、ミュートする
+  //  2) 新しい曲が読み込まれて、再生位置が SK_POS 秒に達したら、ミュートを戻す(最長 SK_MAX ミリ秒で必ず戻す)
+  //  自然に次の曲へ進むときは、何もしない(曲の頭が欠けるため)。
+  var SK_POS=0.30, SK_MAX=2500;
+  var skMedia=[], skMuted=[], skT=0, skTimer=0;
+  try{
+    var skOrigPlay=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function(){
+      try{ if(skMedia.indexOf(this)<0) skMedia.push(this); }catch(e){}
+      return skOrigPlay.apply(this,arguments);
+    };
+  }catch(e){}
+  function skAll(){
+    var out=skMedia.slice(), d=document.querySelectorAll('audio,video');
+    for(var i=0;i<d.length;i++){ if(out.indexOf(d[i])<0) out.push(d[i]); }
+    return out;
+  }
+  function skRelease(why){
+    for(var i=0;i<skMuted.length;i++){
+      var m=skMuted[i];
+      try{ m.el.__nsSkipMuted=false; m.el.muted=false; }catch(e){}
+    }
+    if(skMuted.length) log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms');
+    skMuted=[]; clearInterval(skTimer); skTimer=0;
+  }
+  function skPoll(){
+    try{
+      var now=Date.now(), allDone=true;
+      for(var i=0;i<skMuted.length;i++){
+        var m=skMuted[i], el=m.el, cs='';
+        try{ cs=el.currentSrc||el.src||''; }catch(e){}
+        // 新しい曲になったか: 音源が変わった、または再生位置が大きく巻き戻った
+        if(!m.fresh){
+          if(cs!==m.src || el.currentTime<m.ct-1) m.fresh=true;
+        }
+        if(m.fresh && !el.paused && el.readyState>=2 && el.currentTime>=SK_POS) m.done=true;
+        if(!m.done) allDone=false;
+      }
+      if(allDone && skMuted.length){ skRelease('新しい曲が'+SK_POS+'秒に到達'); return; }
+      if(now-skT>SK_MAX){ skRelease('時間切れ'); return; }
+    }catch(e){ skRelease('エラー'); }
+  }
+  function skStart(){
+    skRelease('再押下');
+    skT=Date.now();
+    var all=skAll();
+    for(var i=0;i<all.length;i++){
+      var el=all[i];
+      try{
+        if(el.paused || el.muted || el.__nsSaved) continue;   // 再生中で、音が出ているものだけ(広告の処理中のものは除く)
+        el.__nsSkipMuted=true; el.muted=true;
+        skMuted.push({el:el,src:(el.currentSrc||el.src||''),ct:el.currentTime,fresh:false,done:false});
+      }catch(e){}
+    }
+    log('曲送り: ミュート開始 '+skMuted.length+'個');
+    if(skMuted.length){ clearInterval(skTimer); skTimer=setInterval(skPoll,40); }
+  }
+  document.addEventListener('click',function(e){
+    try{
+      var t=e.target;
+      if(t && t.closest && t.closest('[data-testid="control-button-skip-forward"],[data-testid="control-button-skip-back"]')) skStart();
+    }catch(er){}
+  },true);
+
   // キーボードが出て、画面の高さが縮んだかを調べる
   var kbMaxH=0, kbW=0, kbOn=false;
   function kbCheck(){
@@ -1051,7 +1116,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v24 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v25 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """

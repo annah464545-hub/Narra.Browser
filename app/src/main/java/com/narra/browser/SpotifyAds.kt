@@ -80,7 +80,7 @@ try{
   // ---- 早送り / 元に戻す ----
   function applyAd(el){
     var s=el.__nsSaved;
-    if(!s){ s=el.__nsSaved={m:el.muted, r:el.playbackRate, seeked:false, t:Date.now()}; }
+    if(!s){ s=el.__nsSaved={m:(el.__nsSkipMuted?false:el.muted), r:el.playbackRate, seeked:false, t:Date.now()}; }
     try{ if(MODE!==3 && !el.muted) el.muted=true; }catch(e){}
     try{ if(el.playbackRate!==16) el.playbackRate=16; }catch(e){ try{ el.playbackRate=8; }catch(e2){} }
     if(MODE===2 && !s.seeked && Date.now()-s.t>1200){
