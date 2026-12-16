@@ -16,7 +16,9 @@ object SpotifyLayout {
 
     fun js(width: Int): String = JS.replace("@@WIDTH@@", width.coerceIn(360, 1280).toString())
 
-    private const val JS = """
+    // JavaScript は 64KB を超えると Kotlin がコンパイルできないため、いくつかに分けて、実行時につなげる
+    private val JS: String = arrayOf(
+"""
 (function(){
 try{
   if(window.__narraSpLayout) return;
@@ -342,7 +344,8 @@ try{
       var t=String(bs[i].textContent||'')+' '+String(bs[i].getAttribute('aria-label')||'');
       if(/もっと見る|さらに表示|show more|see more/i.test(t)){
         L.__narraExpN=n+1; L.__narraExpT=Date.now();
-        pressBtn(bs[i]); log('歌詞を展開 '+(n+1)+'回目');
+""",
+"""        pressBtn(bs[i]); log('歌詞を展開 '+(n+1)+'回目');
         return;
       }
     }
@@ -748,7 +751,8 @@ try{
     });
     document.body.appendChild(pv);
     markActive();
-    log('下部タブを作成');
+""",
+"""    log('下部タブを作成');
   }
   function toggleSheet(){ if(sheet) sheet.style.display=(sheet.style.display==='block')?'none':'block'; status(); }
   function hideSheet(){ if(sheet) sheet.style.display='none'; }
@@ -1144,7 +1148,8 @@ try{
     try{
       var q=document.querySelectorAll('[data-testid],[id^="Desktop_"],nav,main,aside,footer,header,.Root__top-container');
       for(var i=0;i<q.length && out.length<150;i++){
-        var e=q[i], r=e.getBoundingClientRect(), d=0, p=e;
+""",
+"""        var e=q[i], r=e.getBoundingClientRect(), d=0, p=e;
         while(p && p!==document.body && d<30){ p=p.parentElement; d++; }
         if(d>16) continue;
         if(e.closest && e.closest('#narra-tabbar,#narra-sheet')) continue;
@@ -1162,4 +1167,5 @@ try{
 }catch(e){}
 })();
 """
+    ).joinToString("")
 }
