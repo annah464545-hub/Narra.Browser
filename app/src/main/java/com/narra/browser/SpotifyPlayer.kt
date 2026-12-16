@@ -2,6 +2,7 @@ package com.narra.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -174,6 +175,36 @@ try{
 }catch(e){}
 })();
 """
+}
+
+/**
+ * 曲送りの間だけ、端末のメディア音量をミュートする。
+ * 解除の指示が届かなくても、指定の時間(最長 4 秒)で必ず解除する。
+ * 利用者が自分でミュートしている場合は、何もしない。
+ */
+object SkipMute {
+    private val handler = Handler(Looper.getMainLooper())
+    private var audio: AudioManager? = null
+    private val restore = Runnable { off() }
+
+    fun on(context: Context, ms: Long) {
+        try {
+            handler.removeCallbacks(restore)
+            if (audio == null) {
+                val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                if (am.isStreamMute(AudioManager.STREAM_MUSIC)) return
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                audio = am
+            }
+            handler.postDelayed(restore, ms.coerceIn(100L, 4000L))
+        } catch (_: Exception) { }
+    }
+
+    fun off() {
+        handler.removeCallbacks(restore)
+        try { audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) { }
+        audio = null
+    }
 }
 
 /** JavaScript から呼ばれる橋渡し。呼ばれたら、アプリ側の主スレッドに渡す */

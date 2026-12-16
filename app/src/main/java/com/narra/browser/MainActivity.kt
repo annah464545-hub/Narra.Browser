@@ -689,7 +689,7 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
-        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
+        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com") { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) SkipMute.on(this, ms) else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
@@ -753,6 +753,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        SkipMute.off()
         for (t in tabs) { t.webView?.destroy(); t.webView = null }
         super.onDestroy()
     }

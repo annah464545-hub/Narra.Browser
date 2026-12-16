@@ -763,7 +763,12 @@ try{
   //  3) ミュート中に再生を始めた別の音声要素も、同じようにミュートする
   //  4) 新しい曲の再生位置が SK_POS 秒に達したら、SK_IN ミリ秒かけて音量を戻す(急に戻すと「プツッ」と鳴るため)
   //  自然に次の曲へ進むときは、何もしない(曲の頭が欠けるため)。
-  var SK_POS=0.45, SK_IN=180, SK_MAX=3000, SK_LOW=0.0001;
+  var SK_POS=0.45, SK_IN=180, SK_MAX=3000, SK_LOW=0.0001, SK_GAP=80;
+  // 曲の切り替え中は、端末のメディア音量もアプリ側でミュートする(曲の鳴り始めより前の雑音を止めるため)
+  var skGen=0;
+  function skNative(ms){
+    try{ if(window.NarraSpPlayer && window.NarraSpPlayer.state) window.NarraSpPlayer.state(JSON.stringify({skipMute:ms})); }catch(e){}
+  }
   // 押した瞬間に音を一気に切ると、切れ目に雑音が乗ることがあるので、ボタンの処理を SK_FADE ミリ秒だけ待つ。0 にすると、待たずに実行する。
   var SK_FADE=70, skReplay=false, skRec=[], skRecT0=0, skRecOn=false;
   var SK_EVS=['pause','play','playing','seeking','seeked','ratechange','volumechange','emptied','loadstart','loadedmetadata','ended','waiting','stalled','abort'];
@@ -851,7 +856,13 @@ try{
   function skRelease(why){
     var held=skHeld;
     skHeld=[]; skOn=false; clearInterval(skTimer); skTimer=0;
-    for(var i=0;i<held.length;i++){ try{ skFadeIn(held[i].el); }catch(e){ skGive(held[i].el); } }
+    // 端末のミュートを先に解除して、SK_GAP ミリ秒待ってから、曲の音量を戻す
+    skNative(0);
+    var gen=skGen;
+    setTimeout(function(){
+      if(gen!==skGen) return;   // 待つ間に、次の曲送りが始まった
+      for(var i=0;i<held.length;i++){ try{ skFadeIn(held[i].el); }catch(e){ skGive(held[i].el); } }
+    },SK_GAP);
     log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms 要素'+held.length+'個');
   }
   function skPoll(){
@@ -871,7 +882,8 @@ try{
     }catch(e){ skRelease('エラー'); }
   }
   function skStart(){
-    skT=Date.now(); skOn=true;
+    skT=Date.now(); skOn=true; skGen++;
+    skNative(SK_MAX+500);
     var i;
     for(i=0;i<skHeld.length;i++){   // 連続して押したときは、音を戻さずに待ち直す
       var m=skHeld[i];
@@ -1219,7 +1231,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v28 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v29 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
