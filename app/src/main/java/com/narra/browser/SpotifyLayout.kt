@@ -756,13 +756,14 @@ try{
   }
   function toggleSheet(){ if(sheet) sheet.style.display=(sheet.style.display==='block')?'none':'block'; status(); }
   function hideSheet(){ if(sheet) sheet.style.display='none'; }
-  // ---- 曲送り(次へ/前へ)した直後の、出だしの「キュルッ」という雑音を、一瞬だけミュートする ----
-  //  1) 「次へ」「前へ」のボタンを押した瞬間に、再生中の音を、ミュートする
-  //  2) 新しい曲が読み込まれて、再生位置が SK_POS 秒に達したら、ミュートを戻す(最長 SK_MAX ミリ秒で必ず戻す)
+  // ---- 曲送り(次へ/前へ)した直後の、出だしの雑音を、ミュートする ----
+  //  1) 「次へ」「前へ」を押したら、音量を下げてから(フェードアウト)ミュートする
+  //  2) ミュート中は、Spotify 側が音量やミュートを書き換えても反映せず、値だけ覚えておく
+  //  3) ミュート中に再生を始めた別の音声要素も、同じようにミュートする
+  //  4) 新しい曲の再生位置が SK_POS 秒に達したら、SK_IN ミリ秒かけて音量を戻す(急に戻すと「プツッ」と鳴るため)
   //  自然に次の曲へ進むときは、何もしない(曲の頭が欠けるため)。
-  var SK_POS=0.30, SK_MAX=2500;
-  // 押した瞬間に音を一気に切ると、切れ目に雑音が乗ることがあるので、ボタンの処理を SK_FADE ミリ秒だけ待って、
-  // その間に音量を下げてから(フェードアウト)、本来の「次へ/前へ」を実行する。0 にすると、待たずに実行する。
+  var SK_POS=0.45, SK_IN=180, SK_MAX=3000;
+  // 押した瞬間に音を一気に切ると、切れ目に雑音が乗ることがあるので、ボタンの処理を SK_FADE ミリ秒だけ待つ。0 にすると、待たずに実行する。
   var SK_FADE=70, skReplay=false, skRec=[], skRecT0=0, skRecOn=false;
   var SK_EVS=['pause','play','playing','seeking','seeked','ratechange','volumechange','emptied','loadstart','loadedmetadata','ended','waiting','stalled','abort'];
   // 曲送りの前後 2 秒間に、音声の要素で何が起きたかを記録する(雑音の原因をたどるため)
@@ -773,7 +774,7 @@ try{
         el.addEventListener(ev,function(){
           if(!skRecOn) return;
           var t=Date.now()-skRecT0; if(t>2200 || skRec.length>=40) return;
-          skRec.push('+'+t+'ms '+ev+' ct='+(+el.currentTime).toFixed(2)+' r='+el.playbackRate+' v='+(+el.volume).toFixed(2)+' m='+(el.muted?1:0)+' p='+(el.paused?1:0));
+          skRec.push('+'+t+'ms '+ev+' ct='+(+el.currentTime).toFixed(2)+' r='+el.playbackRate+' v='+(+skVol.get.call(el)).toFixed(2)+' m='+(el.muted?1:0)+' p='+(el.paused?1:0));
         },true);
       }catch(e){}
     });
@@ -783,11 +784,44 @@ try{
     var a=skAll(); for(var i=0;i<a.length;i++) skRecAttach(a[i]);
     setTimeout(function(){ skRecOn=false; log('曲送りの間のイベント('+skRec.length+'件) '+skRec.join(' | ')); },2300);
   }
-  var skMedia=[], skMuted=[], skT=0, skTimer=0;
+  var skMedia=[], skHeld=[], skOn=false, skT=0, skTimer=0;
+  // muted / volume の本来の書き込み口。曲送りの処理中(el.__sk がある間)は、ページ側の書き込みを保留する
+  var skMut=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'muted');
+  var skVol=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'volume');
+  try{
+    Object.defineProperty(HTMLMediaElement.prototype,'muted',{configurable:true,enumerable:true,
+      get:skMut.get,
+      set:function(v){ if(this.__sk){ this.__sk.m=!!v; return; } skMut.set.call(this,v); }});
+    Object.defineProperty(HTMLMediaElement.prototype,'volume',{configurable:true,enumerable:true,
+      get:function(){ return this.__sk ? this.__sk.v : skVol.get.call(this); },
+      set:function(v){ if(this.__sk){ var n=+v; if(n>=0 && n<=1) this.__sk.v=n; return; } skVol.set.call(this,v); }});
+  }catch(e){}
+  // 本来の値を覚えて、この要素を曲送りの処理の管理下に置く
+  function skTake(el){
+    if(!el.__sk) el.__sk={v:skVol.get.call(el), m:skMut.get.call(el), iv:0};
+    clearInterval(el.__sk.iv); el.__sk.iv=0;
+  }
+  // 覚えておいた値に戻して、管理を終える(広告の処理中なら、ミュートは広告側に任せる)
+  function skGive(el){
+    var s=el.__sk; if(!s) return;
+    clearInterval(s.iv); delete el.__sk; el.__nsSkipMuted=false;
+    try{ skVol.set.call(el,s.v); skMut.set.call(el, el.__nsSaved ? true : s.m); }catch(e){}
+  }
+  function skHold(el,isNew){
+    try{
+      if(el.__nsSaved || (!el.__sk && el.muted)) return;   // 広告の処理中のものと、もともとミュート中のものは除く
+      skTake(el);
+      el.__nsSkipMuted=true; skVol.set.call(el,0); skMut.set.call(el,true);
+      for(var i=0;i<skHeld.length;i++){ if(skHeld[i].el===el) return; }
+      skHeld.push({el:el,src:(el.currentSrc||el.src||''),ct:el.currentTime,last:-1,fresh:!!isNew,done:false});
+      skRecAttach(el);
+    }catch(e){}
+  }
   try{
     var skOrigPlay=HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play=function(){
       try{ if(skMedia.indexOf(this)<0) skMedia.push(this); }catch(e){}
+      if(skOn) skHold(this,true);
       return skOrigPlay.apply(this,arguments);
     };
   }catch(e){}
@@ -796,51 +830,61 @@ try{
     for(var i=0;i<d.length;i++){ if(out.indexOf(d[i])<0) out.push(d[i]); }
     return out;
   }
+  function skFadeIn(el){
+    var s=el.__sk; if(!s) return;
+    if(el.paused || el.__nsSaved || s.m || SK_IN<=0){ skGive(el); return; }
+    skVol.set.call(el,0); skMut.set.call(el,false); el.__nsSkipMuted=false;
+    var t0=Date.now();
+    s.iv=setInterval(function(){
+      var r=(Date.now()-t0)/SK_IN;
+      if(r>=1 || el.__nsSaved){ skGive(el); return; }
+      try{ skVol.set.call(el,s.v*r); }catch(e){ skGive(el); }
+    },15);
+  }
   function skRelease(why){
-    for(var i=0;i<skMuted.length;i++){
-      var m=skMuted[i];
-      try{ m.el.__nsSkipMuted=false; m.el.muted=false; if(m.el.__skVol!==undefined){ m.el.volume=m.el.__skVol; delete m.el.__skVol; } }catch(e){}
-    }
-    if(skMuted.length) log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms');
-    skMuted=[]; clearInterval(skTimer); skTimer=0;
+    var held=skHeld;
+    skHeld=[]; skOn=false; clearInterval(skTimer); skTimer=0;
+    for(var i=0;i<held.length;i++){ try{ skFadeIn(held[i].el); }catch(e){ skGive(held[i].el); } }
+    log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms 要素'+held.length+'個');
   }
   function skPoll(){
     try{
-      var now=Date.now(), allDone=true;
-      for(var i=0;i<skMuted.length;i++){
-        var m=skMuted[i], el=m.el, cs='';
-        try{ cs=el.currentSrc||el.src||''; }catch(e){}
-        // 新しい曲になったか: 音源が変わった、または再生位置が大きく巻き戻った
-        if(!m.fresh){
-          if(cs!==m.src || el.currentTime<m.ct-1) m.fresh=true;
-        }
-        if(m.fresh && !el.paused && el.readyState>=2 && el.currentTime>=SK_POS) m.done=true;
-        if(!m.done) allDone=false;
+      var ready=false, waiting=false;
+      for(var i=0;i<skHeld.length;i++){
+        var m=skHeld[i], el=m.el, ct=el.currentTime;
+        // 新しい曲になったか: 音源が変わった、または再生位置が巻き戻った
+        if(!m.fresh && ((el.currentSrc||el.src||'')!==m.src || ct<m.ct-0.15)) m.fresh=true;
+        // 実際に再生が進んでいることも確かめる
+        if(m.fresh && !el.paused && !el.seeking && el.readyState>=2 && ct>=SK_POS && m.last>=0 && ct>m.last) m.done=true;
+        m.last=m.fresh?ct:-1;
+        if(m.done) ready=true; else if(!el.paused) waiting=true;
       }
-      if(allDone && skMuted.length){ skRelease('新しい曲が'+SK_POS+'秒に到達'); return; }
-      if(now-skT>SK_MAX){ skRelease('時間切れ'); return; }
+      if(ready && !waiting){ skRelease('新しい曲が'+SK_POS+'秒に到達'); return; }
+      if(Date.now()-skT>SK_MAX){ skRelease('時間切れ'); return; }
     }catch(e){ skRelease('エラー'); }
   }
   function skStart(){
-    skRelease('再押下');
-    skT=Date.now();
-    var all=skAll();
-    for(var i=0;i<all.length;i++){
-      var el=all[i];
-      try{
-        if(el.paused || el.muted || el.__nsSaved) continue;   // 再生中で、音が出ているものだけ(広告の処理中のものは除く)
-        el.__nsSkipMuted=true; el.muted=true;
-        skMuted.push({el:el,src:(el.currentSrc||el.src||''),ct:el.currentTime,fresh:false,done:false});
-      }catch(e){}
+    skT=Date.now(); skOn=true;
+    var i;
+    for(i=0;i<skHeld.length;i++){   // 連続して押したときは、音を戻さずに待ち直す
+      var m=skHeld[i];
+      m.src=(m.el.currentSrc||m.el.src||''); m.ct=m.el.currentTime; m.last=-1; m.fresh=false; m.done=false;
     }
-    log('曲送り: ミュート開始 '+skMuted.length+'個');
-    if(skMuted.length){ clearInterval(skTimer); skTimer=setInterval(skPoll,40); }
+    var all=skAll();
+    for(i=0;i<all.length;i++){ if(!all[i].paused || all[i].__sk) skHold(all[i],false); }
+    log('曲送り: ミュート開始 '+skHeld.length+'個');
+    clearInterval(skTimer); skTimer=setInterval(skPoll,30);
   }
   function skFadeThenClick(btn){
     var pl=[], all=skAll(), i;
     for(i=0;i<all.length;i++){
       var el=all[i];
-      try{ if(!el.paused && !el.muted && !el.__nsSaved){ if(el.__skVol===undefined) el.__skVol=el.volume; pl.push(el); } }catch(e){}
+      try{
+        if(!el.paused && !el.muted && !el.__nsSaved){
+          var from=skVol.get.call(el);   // 音を戻している途中なら、今の音量から下げる
+          skTake(el); pl.push({el:el,from:from});
+        }
+      }catch(e){}
     }
     skRecStart();
     var replay=function(){ skReplay=true; try{ btn.click(); }catch(e){} skReplay=false; };
@@ -848,8 +892,13 @@ try{
     var steps=7, n=0;
     var iv=setInterval(function(){
       n++;
-      for(var k=0;k<pl.length;k++){ try{ pl[k].volume=Math.max(0,pl[k].__skVol*(1-n/steps)); }catch(e){} }
-      if(n>=steps){ clearInterval(iv); replay(); }
+      for(var k=0;k<pl.length;k++){ try{ skVol.set.call(pl[k].el,pl[k].from*Math.max(0,1-n/steps)); }catch(e){} }
+      if(n>=steps){
+        clearInterval(iv); replay();
+        for(var j=0;j<pl.length;j++){   // ミュートの対象にならなかったもの(広告に切り替わった等)は、元に戻す
+          if(!skHeld.some(function(h){ return h.el===pl[j].el; })) skGive(pl[j].el);
+        }
+      }
     },Math.max(5,Math.round(SK_FADE/steps)));
   }
   document.addEventListener('click',function(e){
@@ -1163,7 +1212,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v26 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v27 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
