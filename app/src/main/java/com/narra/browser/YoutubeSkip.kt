@@ -82,7 +82,7 @@ object YoutubeSkip {
   // YouTube が持つ「最後に操作した時刻」を更新して、確認画面が出にくいようにする
   setInterval(function(){ try{ window._lact=Date.now(); }catch(e){} },60000);
   // SK_POS: この秒数まで再生できたら解除する。SK_REWIND: 頭に戻すと再バッファが起きるので false。
-  var SK_POS=0.05, SK_LOW=0.0001, SK_GAP=80, SK_IN=60, SK_MAX=10000, SK_REWIND=false;
+  var SK_POS=0.05, SK_LOW=0.0001, SK_GAP=40, SK_IN=30, SK_MAX=10000, SK_REWIND=false;
   var h=null, gen=0, timer=0;
   function log(m){ try{ if(window.__narraYtLog) window.__narraYtLog.push('曲送り: '+m); }catch(e){} }
   function skNative(ms){
