@@ -2,7 +2,8 @@ package com.narra.browser
 
 /**
  * YouTube で次の動画に切り替わるとき、出だしの雑音を消す(Spotify の曲送りと同じ方式)。
- * 音量を下げて端末もミュートし、新しい動画が安定して再生されたら、頭に戻してから音を出す。
+ * 音量を下げて端末もミュートし、新しい動画の再生が始まったら、すぐに音を戻す。
+ * あわせて「続きを視聴しますか?」の確認画面に自動で答える。
  * きっかけは「次の動画」「前の動画」ボタンと、再生中の動画の読み直し(一覧から選ぶ・自動再生)。
  */
 object YoutubeSkip {
@@ -10,8 +11,78 @@ object YoutubeSkip {
 (function(){
   try{ if(window.top!==window || window.__narraYtSkip) return; }catch(e){ return; }
   window.__narraYtSkip=1;
-  // SK_POS: この秒数まで再生できたら解除する。SK_REWIND: false にすると頭に戻さない。
-  var SK_POS=0.45, SK_LOW=0.0001, SK_GAP=80, SK_IN=180, SK_MAX=10000, SK_REWIND=true;
+  // ---- 確認画面の「指示」(youThereRenderer)を、動画情報から取り除く(画面そのものを出させない) ----
+  function dropYouThere(o,d){
+    if(!o || typeof o!=='object' || d>6) return;
+    if(Array.isArray(o)){
+      for(var i=o.length-1;i>=0;i--){ if(o[i] && o[i].youThereRenderer) o.splice(i,1); else dropYouThere(o[i],d+1); }
+      return;
+    }
+    if(o.youThereRenderer) delete o.youThereRenderer;
+    for(var k in o){ if(o[k] && typeof o[k]==='object') dropYouThere(o[k],d+1); }
+  }
+  try{
+    JSON.parse=new Proxy(JSON.parse,{apply:function(t,th,a){
+      var r=Reflect.apply(t,th,a);
+      try{ if(typeof a[0]==='string' && a[0].indexOf('youThereRenderer')>=0) dropYouThere(r,0); }catch(e){}
+      return r;
+    }});
+  }catch(e){}
+  try{
+    var origJson=Response.prototype.json;
+    Response.prototype.json=function(){
+      var url=String(this.url||'');
+      return origJson.apply(this,arguments).then(function(o){
+        try{ if(!url || /youtubei\/v1\/(player|next|get_watch)/.test(url)) dropYouThere(o,0); }catch(e){}
+        return o;
+      });
+    };
+  }catch(e){}
+  // ページに最初から埋め込まれている動画情報
+  document.addEventListener('DOMContentLoaded',function(){ try{ dropYouThere(window.ytInitialPlayerResponse,0); }catch(e){} });
+  // ---- 「動画が一時停止されました。続きを視聴しますか?」に自動で「はい」と答える ----
+  function answerPrompt(){
+    try{
+      var list=document.querySelectorAll('button,[role="button"],a');
+      for(var i=0;i<list.length;i++){
+        var b=list[i], t=String(b.textContent||'').trim();
+        if(t!=='はい' && t!=='Yes') continue;
+        // 近くの枠の文章が、視聴の確認のときだけ押す(ほかの「はい」は押さない)
+        for(var p=b.parentElement, n=0; p && n<8; p=p.parentElement, n++){
+          var s=String(p.textContent||'');
+          if(s.length>200) break;
+          if(/一時停止されました|続きを視聴|Video paused|Continue watching/i.test(s)){
+            b.click();
+            if(window.__narraYtLog) window.__narraYtLog.push('視聴の確認画面に「はい」と回答');
+            setTimeout(function(){
+              var v=document.querySelector('video');
+              if(v && v.paused){ var r=v.play(); if(r && r.catch) r.catch(function(){}); }
+            },500);
+            return;
+          }
+        }
+      }
+    }catch(e){}
+  }
+  setInterval(answerPrompt,1000);
+  // 止まった直後にも確認する。確認画面らしい枠が残っていれば、その構造を診断ログに残す
+  document.addEventListener('pause',function(){
+    setTimeout(answerPrompt,300);
+    setTimeout(function(){
+      try{
+        var d=document.querySelectorAll('ytm-popup-container,dialog,[role="dialog"],[role="alertdialog"]');
+        for(var i=0;i<d.length;i++){
+          if(/一時停止されました|続きを視聴/.test(d[i].textContent||'') && window.__narraYtLog){
+            window.__narraYtLog.push('確認画面の構造: '+String(d[i].outerHTML).slice(0,600)); break;
+          }
+        }
+      }catch(e){}
+    },1500);
+  },true);
+  // YouTube が持つ「最後に操作した時刻」を更新して、確認画面が出にくいようにする
+  setInterval(function(){ try{ window._lact=Date.now(); }catch(e){} },60000);
+  // SK_POS: この秒数まで再生できたら解除する。SK_REWIND: 頭に戻すと再バッファが起きるので false。
+  var SK_POS=0.05, SK_LOW=0.0001, SK_GAP=80, SK_IN=60, SK_MAX=10000, SK_REWIND=false;
   var h=null, gen=0, timer=0;
   function log(m){ try{ if(window.__narraYtLog) window.__narraYtLog.push('曲送り: '+m); }catch(e){} }
   function skNative(ms){
