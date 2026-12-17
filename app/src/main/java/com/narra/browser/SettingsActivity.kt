@@ -96,62 +96,81 @@ class SettingsActivity : Activity() {
         return "$last ／ 有効なルール ${AdBlocker.ruleCount()} 件・非表示 ${AdBlocker.cosmeticCount()} 件"
     }
 
+    private var ytDetail = false
+
     private fun build() {
         list.removeAllViews()
-        header("プライバシー")
-        switchRow("広告ブロック", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
-        switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
-        switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
-        val ytLabels = arrayOf(
-            "オフ",
-            "軽め: 広告を自動スキップ・広告枠を隠す",
-            "強め: さらに広告データも除去(独自方式。動画ごとに待たされることがある)",
-            "リスト方式: uBlock Origin / AdGuard の YouTube ルールを常に実行(毎日自動更新)",
-            "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけ、リスト方式のルールで読み込み直す(実験的・不安定)",
-            "ネイティブ併用: ふだんは軽め。広告が配信されたときだけ、NewPipe と同じ方法で広告なしのまま内蔵プレイヤーで再生(実験的)",
-            "内蔵プレーヤー常用: 動画を選んだら、すべて内蔵プレイヤーで再生(広告なし・字幕/画質/次の動画に対応。実験的)",
-            "ブラウザ優先: ブラウザ内で再生(リスト方式のルール+広告なしの印)。長い読み込み待ちが出たときだけ、その動画を内蔵プレイヤーに切り替える(実験的)",
-            "軽め+AdGuard方式: 軽め(自動スキップ)に、広告を出させない要求の書き換えだけを足す。ルール処理が無く軽い(おすすめ・下の書き換え方式は AdGuard 方式がおすすめ)"
-        )
-        actionRow("YouTube の広告対策(実験的)", ytLabels[Prefs.youtubeMode.coerceIn(0, 8)]) {
-            // 注意: setMessage と選択肢の一覧は同時に出せない(説明文が一覧を隠す)ので、説明はタイトルに入れる
-            AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(ytLabels, Prefs.youtubeMode.coerceIn(0, 8)) { d, i -> Prefs.youtubeMode = i; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
-        }
-        val waitVals = intArrayOf(5, 8, 12, 0)
-        val waitNames = arrayOf("5秒", "8秒", "12秒", "切り替えない(ブラウザ内だけで再生)")
-        actionRow("ブラウザ優先: 内蔵プレイヤーに切り替えるまでの待ち", waitNames[waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }]) {
-            AlertDialog.Builder(this).setTitle("読み込み待ちが続いたら、内蔵プレイヤーに切り替える(変更後はページを再読み込み)")
-                .setSingleChoiceItems(waitNames, waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }) { d, i -> Prefs.ytNativeWaitSec = waitVals[i]; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
-        }
-        val noadVals = intArrayOf(3, 2, 1, 0)
-        val noadNames = arrayOf("両方(おすすめ)", "AdGuard 方式(スマホ版向け)", "uBlock 方式(広告なしの印)", "使わない")
-        actionRow("リスト方式: 広告を出させない要求の書き換え", noadNames[noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }]) {
-            AlertDialog.Builder(this).setTitle("広告を出させない書き換え(変更後はページを再読み込み)")
-                .setSingleChoiceItems(noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { d, i -> Prefs.ytNoAdMethod = noadVals[i]; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
-        }
-        switchRow("軽め+AdGuard方式: 広告データの除去(軽量)", "動画情報から広告のデータを取り除き、広告が表示されないようにします(早送りされる広告を減らします)。通信の書き換えなどの重い処理はしません。変更後はページを再読み込みしてください", Prefs.ytLitePrune) { Prefs.ytLitePrune = it }
-        ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
-        switchRow("AdGuard のルールも使う", "リスト方式・自動切替のとき、uBlock Origin に加えて AdGuard の YouTube 向けルールも使います。動画が読み込まれない場合はオフにしてください", Prefs.ytAdguard) { Prefs.ytAdguard = it; ytRulesInfo.text = ytRulesText() }
-        switchRow("アプリ名のヘッダ(X-Requested-With)を送らない", "サイトに「アプリ内ブラウザ」と判断されにくくなります。Spotify の PC 表示で、アプリのインストールを促されるときなどに有効です。変更後はページを再読み込みしてください", Prefs.hideRequestedWith) { Prefs.hideRequestedWith = it }
-        switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
+        header("広告対策")
+        switchRow("広告ブロック(YouTube 以外も含む全サイト)", "広告・トラッカーの通信を止め、広告枠を隠します", Prefs.adBlock) { Prefs.adBlock = it }
+        actionRow("フィルターを更新", filterText()) { updateFilters() }.also { filterInfo = it }
 
-        header("Spotify(open.spotify.com)")
+        // YouTube: ふだん使う方式だけを並べる。以前の方式を使用中の場合は、勝手に変えずにその項目も出す
+        val cur = Prefs.youtubeMode.coerceIn(0, 8)
+        val main = listOf(
+            0 to "オフ",
+            1 to "軽め: 広告を自動スキップ・広告枠を隠す",
+            3 to "リスト方式: uBlock Origin / AdGuard の YouTube ルールを常に実行(毎日自動更新)",
+            4 to "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけリスト方式(実験的・不安定)",
+            8 to "軽め+AdGuard方式: 自動スキップに、広告を出させない書き換えを追加(おすすめ)"
+        )
+        val old = mapOf(2 to "強め", 5 to "ネイティブ併用", 6 to "内蔵プレーヤー常用", 7 to "ブラウザ優先")
+        val choices = if (old.containsKey(cur)) main + (cur to "以前の方式を使用中: ${old[cur]}") else main
+        val labels = choices.map { it.second }.toTypedArray()
+        val sel = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
+        actionRow("YouTube の広告対策", labels[sel]) {
+            AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
+                .setSingleChoiceItems(labels, sel) { d, i -> Prefs.youtubeMode = choices[i].first; d.dismiss(); build() }
+                .setNegativeButton("キャンセル", null).show()
+        }
+        // 細かい設定は、今の方式で効くものだけを、開いたときに出す
+        if (cur == 3 || cur == 4 || cur == 7 || cur == 8) {
+            actionRow("YouTube の詳細設定", if (ytDetail) "タップで閉じる" else "通常は変更不要です(タップで開く)") { ytDetail = !ytDetail; build() }
+            if (ytDetail) {
+                if (cur == 7) {
+                val waitVals = intArrayOf(5, 8, 12, 0)
+                val waitNames = arrayOf("5秒", "8秒", "12秒", "切り替えない(ブラウザ内だけで再生)")
+                actionRow("ブラウザ優先: 内蔵プレイヤーに切り替えるまでの待ち", waitNames[waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }]) {
+                    AlertDialog.Builder(this).setTitle("読み込み待ちが続いたら、内蔵プレイヤーに切り替える(変更後はページを再読み込み)")
+                        .setSingleChoiceItems(waitNames, waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }) { d, i -> Prefs.ytNativeWaitSec = waitVals[i]; d.dismiss(); build() }
+                        .setNegativeButton("キャンセル", null).show()
+                }
+                }
+                val noadVals = intArrayOf(3, 2, 1, 0)
+                val noadNames = arrayOf("両方(おすすめ)", "AdGuard 方式(スマホ版向け)", "uBlock 方式(広告なしの印)", "使わない")
+                actionRow("広告を出させない要求の書き換え", noadNames[noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }]) {
+                    AlertDialog.Builder(this).setTitle("広告を出させない書き換え(変更後はページを再読み込み)")
+                        .setSingleChoiceItems(noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { d, i -> Prefs.ytNoAdMethod = noadVals[i]; d.dismiss(); build() }
+                        .setNegativeButton("キャンセル", null).show()
+                }
+                if (cur == 8) {
+                switchRow("広告データの除去(軽量)", "動画情報から広告のデータを取り除き、広告が表示されないようにします(早送りされる広告を減らします)。通信の書き換えなどの重い処理はしません。変更後はページを再読み込みしてください", Prefs.ytLitePrune) { Prefs.ytLitePrune = it }
+                }
+                if (cur != 8) {
+                ytRulesInfo = actionRow("YouTube ルールを今すぐ更新", ytRulesText()) { updateYtRules() }
+                switchRow("AdGuard のルールも使う", "リスト方式・自動切替・ブラウザ優先のとき、uBlock Origin に加えて AdGuard の YouTube 向けルールも使います。動画が読み込まれない場合はオフにしてください", Prefs.ytAdguard) { Prefs.ytAdguard = it; ytRulesInfo.text = ytRulesText() }
+                }
+            }
+        }
+
         val spLabels = arrayOf(
             "オフ",
             "おすすめ: 広告の音声を無音に差し替え、取りこぼした広告は音を消して16倍速で早送り",
             "無音への差し替え＋早送り＋広告の最後の位置へ移動(実験的)",
             "無音への差し替え＋16倍速のみ(音は消さない。ミュートで不具合が出るとき用)"
         )
-        actionRow("広告のスキップ(実験的)", spLabels[Prefs.spotifyAdMode.coerceIn(0, 3)]) {
+        actionRow("Spotify の広告のスキップ(実験的)", spLabels[Prefs.spotifyAdMode.coerceIn(0, 3)]) {
             AlertDialog.Builder(this).setTitle("Spotify の広告のスキップ(変更後は Spotify のページを再読み込み)")
                 .setSingleChoiceItems(spLabels, Prefs.spotifyAdMode.coerceIn(0, 3)) { d, i -> Prefs.spotifyAdMode = i; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
 
+        header("プライバシー")
+        switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
+        switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
+        switchRow("アプリ名のヘッダ(X-Requested-With)を送らない", "サイトに「アプリ内ブラウザ」と判断されにくくなります。Spotify の PC 表示で、アプリのインストールを促されるときなどに有効です。変更後はページを再読み込みしてください", Prefs.hideRequestedWith) { Prefs.hideRequestedWith = it }
+        switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
+
+        header("Spotify(open.spotify.com)")
         switchRow("Spotify 専用レイアウト(実験的)", "PC 表示の Spotify を、スマホ向けの見た目にします(左のサイドバーを隠し、画面下にタブとスリープタイマーを置きます)。PC 表示のときだけ働きます。変更後はページを再読み込みしてください", Prefs.spotifyLayout) { Prefs.spotifyLayout = it }
         actionRow("専用レイアウトの画面の幅", "" + Prefs.spotifyLayoutWidth + " (小さいほど文字が大きくなります)") {
             val ws = SpotifyLayout.WIDTHS
@@ -160,9 +179,6 @@ class SettingsActivity : Activity() {
                 .setSingleChoiceItems(labels, ws.indexOf(Prefs.spotifyLayoutWidth).coerceAtLeast(0)) { d, i -> Prefs.spotifyLayoutWidth = ws[i]; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
-
-        header("広告ブロックのフィルター")
-        filterInfo = actionRow("フィルターを更新", filterText()) { updateFilters() }
 
         header("アドオン")
         actionRow("ユーザースクリプトの管理", "Tampermonkey 形式の .user.js を追加・有効化・削除します") {
