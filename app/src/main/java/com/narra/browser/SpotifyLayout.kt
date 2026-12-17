@@ -766,6 +766,8 @@ try{
   var SK_POS=0.45, SK_IN=180, SK_MAX=3000, SK_LOW=0.0001, SK_GAP=80;
   // 曲の切り替え中は、端末のメディア音量もアプリ側でミュートする(曲の鳴り始めより前の雑音を止めるため)
   var skGen=0;
+  // ミュート中に進んだ分は、曲の頭に戻して再生し直す(出だしが切れないように)。false にすると戻さない。
+  var SK_REWIND=true;
   function skNative(ms){
     try{ if(window.NarraSpPlayer && window.NarraSpPlayer.state) window.NarraSpPlayer.state(JSON.stringify({skipMute:ms})); }catch(e){}
   }
@@ -843,15 +845,27 @@ try{
     for(var i=0;i<d.length;i++){ if(out.indexOf(d[i])<0) out.push(d[i]); }
     return out;
   }
-  function skFadeIn(el){
+  function skFadeIn(el,ms){
     var s=el.__sk; if(!s) return;
-    if(el.paused || el.__nsSaved || s.m || SK_IN<=0){ skGive(el); return; }
+    if(el.paused || el.__nsSaved || s.m || ms<=0){ skGive(el); return; }
     var t0=Date.now();
     s.iv=setInterval(function(){
-      var r=(Date.now()-t0)/SK_IN;
+      var r=(Date.now()-t0)/ms;
       if(r>=1 || el.__nsSaved){ skGive(el); return; }
       try{ skVol.set.call(el,s.v*Math.max(r,0)); }catch(e){ skGive(el); }
     },15);
+  }
+  // 音量を下げたまま再生位置を曲の頭に戻し、移動し終えてから音量を戻す
+  function skRewind(el,to,gen){
+    var ended=false;
+    var finish=function(){
+      if(ended) return;
+      ended=true; el.removeEventListener('seeked',finish);
+      if(gen===skGen) skFadeIn(el,30);
+    };
+    el.addEventListener('seeked',finish);
+    try{ el.currentTime=to; }catch(e){ finish(); return; }
+    setTimeout(finish,800);
   }
   function skRelease(why){
     var held=skHeld;
@@ -861,7 +875,18 @@ try{
     var gen=skGen;
     setTimeout(function(){
       if(gen!==skGen) return;   // 待つ間に、次の曲送りが始まった
-      for(var i=0;i<held.length;i++){ try{ skFadeIn(held[i].el); }catch(e){ skGive(held[i].el); } }
+      for(var i=0;i<held.length;i++){
+        var m=held[i], el=m.el;
+        try{
+          if(SK_REWIND && m.done && !el.paused && !el.__nsSaved && m.start!==undefined && el.currentTime>m.start){
+            var to=m.start<0.3 ? 0 : m.start;
+            log('曲の頭('+to.toFixed(2)+'秒)に戻して再生');
+            skRewind(el,to,gen);
+          }else{
+            skFadeIn(el,SK_IN);
+          }
+        }catch(e){ skGive(el); }
+      }
     },SK_GAP);
     log('曲送りのミュートを解除('+why+') '+(Date.now()-skT)+'ms 要素'+held.length+'個');
   }
@@ -872,6 +897,7 @@ try{
         var m=skHeld[i], el=m.el, ct=el.currentTime;
         // 新しい曲になったか: 音源が変わった、または再生位置が巻き戻った
         if(!m.fresh && ((el.currentSrc||el.src||'')!==m.src || ct<m.ct-0.15)) m.fresh=true;
+        if(m.fresh && (m.start===undefined || ct<m.start)) m.start=ct;   // 新しい曲の開始位置
         // 実際に再生が進んでいることも確かめる
         if(m.fresh && !el.paused && !el.seeking && el.readyState>=2 && ct>=SK_POS && m.last>=0 && ct>m.last) m.done=true;
         m.last=m.fresh?ct:-1;
@@ -887,7 +913,7 @@ try{
     var i;
     for(i=0;i<skHeld.length;i++){   // 連続して押したときは、音を戻さずに待ち直す
       var m=skHeld[i];
-      m.src=(m.el.currentSrc||m.el.src||''); m.ct=m.el.currentTime; m.last=-1; m.fresh=false; m.done=false;
+      m.src=(m.el.currentSrc||m.el.src||''); m.ct=m.el.currentTime; m.last=-1; m.fresh=false; m.done=false; m.start=undefined;
     }
     var all=skAll();
     for(i=0;i<all.length;i++){ if(!all[i].paused || all[i].__sk) skHold(all[i],false); }
@@ -1231,7 +1257,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v29 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v30 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
