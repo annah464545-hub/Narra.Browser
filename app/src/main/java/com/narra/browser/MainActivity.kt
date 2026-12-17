@@ -689,7 +689,7 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
-        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com") { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) SkipMute.on(this, ms) else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
+        wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com" || YoutubeAds.isYoutubeHost(t.pageHost ?: "")) { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) SkipMute.on(this, ms) else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
         wv.webViewClient = BrowserClient(t)
         wv.webChromeClient = BrowserChrome(t)
@@ -728,6 +728,8 @@ class MainActivity : ComponentActivity() {
         if (Prefs.youtubeMode != 0) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.js(Prefs.youtubeMode, YoutubeRules.json), YoutubeAds.ORIGINS)) } catch (_: Exception) { }
         }
+        // 次の動画に切り替わるときの雑音対策(広告対策の方式に関係なく使う)
+        try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, YoutubeSkip.JS, YoutubeAds.ORIGINS)) } catch (_: Exception) { }
         for (s in UserScripts.all()) {
             if (!s.enabled) continue
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
