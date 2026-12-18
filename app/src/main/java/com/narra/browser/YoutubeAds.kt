@@ -489,7 +489,10 @@ try{
 var CSS='ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,ytd-banner-promo-renderer,'+
   'ytd-player-legacy-desktop-watch-ads-renderer,#masthead-ad,#player-ads,.ytp-ad-overlay-container,'+
   'ad-slot-renderer,ytm-promoted-sponsored-banner-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-companion-slot,'+
-  'ytm-statement-banner-renderer,.ytm-mobile-companion-slot{display:none!important;}';
+  'ytm-statement-banner-renderer,.ytm-mobile-companion-slot{display:none!important;}'+
+  // 広告の再生中は、広告の映像が見えないように、プレーヤー全体を黒くおおう(クリックは下に通すので、スキップの処理には影響しない)
+  '.html5-video-player.ad-showing,.html5-video-player.ad-interrupting{background:#000!important;}'+
+  '.html5-video-player.ad-showing::after,.html5-video-player.ad-interrupting::after{content:"広告をスキップ中…";position:absolute;left:0;top:0;right:0;bottom:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:#000;color:#777;font-size:14px;pointer-events:none;}';
 function addCss(){
   try{ var s=document.createElement('style'); s.textContent=CSS; (document.head||document.documentElement).appendChild(s); }catch(e){}
 }
@@ -664,14 +667,14 @@ function tick(){
       if(b){ try{ b.click(); }catch(e){} }
       var dur=v.duration, cur=v.currentTime||0, be=bufferedEnd(v);
       // 終端まで読み込み済みのときだけ、終端へ飛ぶ。未読み込みの位置へ飛ぶと読み込みが止まり、約10秒待たされる
-      if(isFinite(dur)&&dur>0&&be>=dur-0.3&&cur<dur-0.1){ try{ v.currentTime=dur; log('jump to end (buffered '+be.toFixed(1)+')'); }catch(e){} }
+      if(isFinite(dur)&&dur>0&&be>=dur-0.3&&cur<dur-0.6){ try{ v.currentTime=dur-0.5; log('jump to end (buffered '+be.toFixed(1)+')'); }catch(e){} }   // 終端ちょうどに飛ぶと、終了の通知が出るまで数秒止まることがあるので、0.5秒手前に飛んで、16倍速で再生しきる
       if(v.paused){ try{ v.play(); }catch(e){} }
       // 進まなくなったら一度だけ、少し戻して再開させる
       if(Math.abs(cur-lastT)>0.01){ lastT=cur; lastMove=now; }
-      else if(now-lastMove>2500&&!recovered){
+      else if(now-lastMove>((isFinite(dur)&&dur>0&&cur>=dur-0.6)?600:2500)&&!recovered){   // 終端付近で止まったときは、早めに再開させる
         var acted=false;
         try{
-          if(isFinite(dur)&&cur>=dur-0.1){ v.currentTime=Math.max(0,dur-1); acted=true; }
+          if(isFinite(dur)&&cur>=dur-0.6){ v.currentTime=Math.max(0,dur-1); acted=true; }
           else if(cur>0.5){ v.currentTime=cur-0.3; acted=true; }
           v.play();
         }catch(e){}
