@@ -180,19 +180,26 @@ try{
 /**
  * 曲送りの間だけ、端末のメディア音量をミュートする。
  * 解除の指示が届かなくても、指定の時間(最長 4 秒)で必ず解除する。
+ * 解除し損ねても元に戻せるように、ミュート中は目印を保存し、アプリが前面に戻ったときに確認して解除する。
  * 利用者が自分でミュートしている場合は、何もしない。
  */
 object SkipMute {
     private val handler = Handler(Looper.getMainLooper())
     private var audio: AudioManager? = null
+    private var savedVolume = -1
     private val restore = Runnable { off() }
+
+    private fun manager(context: Context): AudioManager? =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     fun on(context: Context, ms: Long) {
         try {
             handler.removeCallbacks(restore)
             if (audio == null) {
-                val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                val am = manager(context) ?: return
                 if (am.isStreamMute(AudioManager.STREAM_MUSIC)) return
+                savedVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                Prefs.skipMuteHeld = true   // 先に目印を残す(解除できなかったときに、後で気づくため)
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
                 audio = am
             }
@@ -202,8 +209,28 @@ object SkipMute {
 
     fun off() {
         handler.removeCallbacks(restore)
-        try { audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) { }
+        val am = audio ?: return
         audio = null
+        release(am, savedVolume)
+    }
+
+    /** 前回、解除し損ねていたら解除する(アプリが前面に戻ったときに呼ぶ) */
+    fun recover(context: Context) {
+        if (audio != null || !Prefs.skipMuteHeld) return
+        val am = manager(context) ?: return
+        release(am, -1)
+    }
+
+    private fun release(am: AudioManager, volume: Int) {
+        try { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) { }
+        Prefs.skipMuteHeld = false
+        // 機種によっては解除が効かないことがあるので、少し後に確かめて、もう一度解除する
+        handler.postDelayed({
+            try {
+                if (am.isStreamMute(AudioManager.STREAM_MUSIC)) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                if (volume > 0 && am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) am.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+            } catch (_: Exception) { }
+        }, 300)
     }
 }
 

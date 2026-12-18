@@ -38,6 +38,14 @@ object Prefs {
     var ytNoAdMethod: Int
         get() = sp.getInt("yt_noad_method", 3)
         set(v) { sp.edit().putInt("yt_noad_method", v).apply() }
+    /** 曲送りの間、雑音を消すために端末のメディア音量を一時的にミュートするか */
+    var skipDeviceMute: Boolean
+        get() = sp.getBoolean("skip_device_mute", true)
+        set(v) { sp.edit().putBoolean("skip_device_mute", v).apply() }
+    /** 端末のミュートをアプリが行って、まだ解除していない目印(解除し損ねの救済用) */
+    var skipMuteHeld: Boolean
+        get() = sp.getBoolean("skip_mute_held", false)
+        set(v) { sp.edit().putBoolean("skip_mute_held", v).apply() }
     /** 広告を黒い画面で隠している間に、「広告をスキップ中…」の文言を表示するか */
     var ytAdText: Boolean
         get() = sp.getBoolean("yt_ad_text", true)

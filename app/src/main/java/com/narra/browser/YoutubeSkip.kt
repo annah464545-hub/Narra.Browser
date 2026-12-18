@@ -11,6 +11,26 @@ object YoutubeSkip {
 (function(){
   try{ if(window.top!==window || window.__narraYtSkip) return; }catch(e){ return; }
   window.__narraYtSkip=1;
+  // ---- 動画の再生が始まったとき、ミュートで始まっていたら、音あり再生に戻す(動画ごとに1回だけ) ----
+  var unmutedFor='';
+  function storedMuted(){
+    try{ var d=JSON.parse(localStorage.getItem('yt-player-volume')||'{}'); var v=JSON.parse(d.data||'{}'); return v.muted===true; }catch(e){ return false; }
+  }
+  document.addEventListener('playing',function(e){
+    try{
+      var el=e.target; if(!el || el.tagName!=='VIDEO' || location.pathname!=='/watch' || el!==mainVideo()) return;
+      if(isAd()) return;   // 広告のミュートは広告の処理に任せ、本編が始まったときに確認する
+      var id=location.search; if(unmutedFor===id) return; unmutedFor=id;
+      setTimeout(function(){
+        try{
+          if(el.__sk || !el.muted || storedMuted()) return;   // 切り替え処理中・もともと音あり・利用者がミュートにしていた場合は、何もしない
+          var pl=document.getElementById('movie_player');
+          if(pl && pl.unMute) pl.unMute(); else el.muted=false;
+          if(window.__narraYtLog) window.__narraYtLog.push('ミュートで始まったので、音ありに戻した');
+        }catch(err){}
+      },400);
+    }catch(err){}
+  },true);
   // ---- 確認画面の「指示」(youThereRenderer)を、動画情報から取り除く(画面そのものを出させない) ----
   function dropYouThere(o,d){
     if(!o || typeof o!=='object' || d>6) return;

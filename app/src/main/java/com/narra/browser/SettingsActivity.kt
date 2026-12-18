@@ -167,6 +167,8 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("キャンセル", null).show()
         }
 
+        switchRow("曲送り中の端末ミュート(雑音対策)", "曲や動画の切り替えの間だけ、端末のメディア音量を一時的にミュートして、出だしの雑音を消します。音が出なくなる場合はオフにしてください。変更後はページを再読み込みしてください", Prefs.skipDeviceMute) { Prefs.skipDeviceMute = it; if (!it) SkipMute.off() }
+
         header("プライバシー")
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
