@@ -35,7 +35,7 @@ object YoutubeAds {
     fun js(mode: Int, rules: String = "[]"): String {
         val sl = if (mode == 3 || mode == 4 || mode == 7 || mode == 8) SL_JS.replace("@@RULES@@", if (mode == 8) "[]" else rules).replace("@@NOADM@@", Prefs.ytNoAdMethod.toString()) else ""
         val name = when (mode) { 1 -> "light"; 2 -> "strong"; 3 -> "list"; 4 -> "auto"; 5 -> "native"; 6 -> "native-all"; 7 -> "browser-first"; 8 -> "light-lact"; else -> "off" }
-        return JS.replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
+        return JS.replace("@@ADTEXT@@", if (Prefs.ytAdText) "広告をスキップ中…" else "").replace("@@PRUNE@@", if (mode == 2) "true" else "false").replace("@@MODE@@", name)
             .replace("@@SLON@@", if (mode == 3 || mode == 7 || mode == 8) "true" else "false").replace("@@AUTO@@", if (mode == 4) "true" else "false")
             .replace("@@NATIVE@@", if (mode in 5..7) "true" else "false").replace("@@WAITNATIVE@@", if (mode == 7 && Prefs.ytNativeWaitSec > 0) "true" else "false").replace("@@WAITMS@@", (Prefs.ytNativeWaitSec.coerceAtLeast(1) * 1000).toString()).replace("@@NATIVEALL@@", if (mode == 6) "true" else "false").replace("@@NTOKEN@@", YtNative.token)
             .replace("@@SL@@", sl)
@@ -492,7 +492,7 @@ var CSS='ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-display-ad-rend
   'ytm-statement-banner-renderer,.ytm-mobile-companion-slot{display:none!important;}'+
   // 広告の再生中は、広告の映像が見えないように、プレーヤー全体を黒くおおう(クリックは下に通すので、スキップの処理には影響しない)
   '.html5-video-player.ad-showing,.html5-video-player.ad-interrupting{background:#000!important;}'+
-  '.html5-video-player.ad-showing::after,.html5-video-player.ad-interrupting::after{content:"広告をスキップ中…";position:absolute;left:0;top:0;right:0;bottom:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:#000;color:#777;font-size:14px;pointer-events:none;}';
+  '.html5-video-player.ad-showing::after,.html5-video-player.ad-interrupting::after{content:"@@ADTEXT@@";position:absolute;left:0;top:0;right:0;bottom:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:#000;color:#777;font-size:14px;pointer-events:none;}';
 function addCss(){
   try{ var s=document.createElement('style'); s.textContent=CSS; (document.head||document.documentElement).appendChild(s); }catch(e){}
 }

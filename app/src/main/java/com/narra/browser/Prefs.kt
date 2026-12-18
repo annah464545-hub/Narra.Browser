@@ -38,6 +38,10 @@ object Prefs {
     var ytNoAdMethod: Int
         get() = sp.getInt("yt_noad_method", 3)
         set(v) { sp.edit().putInt("yt_noad_method", v).apply() }
+    /** 広告を黒い画面で隠している間に、「広告をスキップ中…」の文言を表示するか */
+    var ytAdText: Boolean
+        get() = sp.getBoolean("yt_ad_text", true)
+        set(v) { sp.edit().putBoolean("yt_ad_text", v).apply() }
     /** 「軽め+AdGuard方式」で、広告データの除去(軽量)も行うか */
     var ytLitePrune: Boolean
         get() = sp.getBoolean("yt_lite_prune", true)

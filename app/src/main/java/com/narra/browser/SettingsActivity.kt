@@ -122,6 +122,9 @@ class SettingsActivity : Activity() {
                 .setSingleChoiceItems(labels, sel) { d, i -> Prefs.youtubeMode = choices[i].first; d.dismiss(); build() }
                 .setNegativeButton("キャンセル", null).show()
         }
+        if (cur != 0) {
+            switchRow("広告中のメッセージを表示", "広告を黒い画面で隠している間、「広告をスキップ中…」と表示します。オフにすると、黒いだけの画面になります。変更後はページを再読み込みしてください", Prefs.ytAdText) { Prefs.ytAdText = it }
+        }
         // 細かい設定は、今の方式で効くものだけを、開いたときに出す
         if (cur == 3 || cur == 4 || cur == 7 || cur == 8) {
             actionRow("YouTube の詳細設定", if (ytDetail) "タップで閉じる" else "通常は変更不要です(タップで開く)") { ytDetail = !ytDetail; build() }
