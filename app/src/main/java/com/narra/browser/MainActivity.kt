@@ -386,7 +386,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
         val ms = mediaSession ?: return
-        mediaPlaying = playing
+        mediaPlaying = playing; if (playing) wantPlaying = true
         if (title.isNotBlank()) mediaTitle = title
         mediaArtist = artist
         val meta = android.media.MediaMetadata.Builder()
