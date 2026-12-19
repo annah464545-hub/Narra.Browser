@@ -343,6 +343,128 @@ class NarraNetBridge(
 }
 
 class MainActivity : ComponentActivity() {
+
+    // ---- Android メディアコントロール (MediaSession + メディア通知) ----
+    private var mediaSession: android.media.session.MediaSession? = null
+    private var mediaPlaying = false
+    private var mediaTitle = ""
+    private var mediaArtist = ""
+    private var notifAsked = false
+
+    inner class MediaBridge {
+        @android.webkit.JavascriptInterface
+        fun state(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
+            runOnUiThread { updateMediaControls(playing, title, artist, positionMs, durationMs) }
+        }
+    }
+
+    private fun setupMediaSession() {
+        val ms = android.media.session.MediaSession(this, "NarraBrowser")
+        ms.setCallback(object : android.media.session.MediaSession.Callback() {
+            override fun onPlay() { mediaKey("play") }
+            override fun onPause() { mediaKey("pause") }
+            override fun onSkipToNext() { mediaKey("next") }
+            override fun onSkipToPrevious() { mediaKey("prev") }
+            override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
+        })
+        mediaSession = ms
+        mediaActionHandler = { action -> runOnUiThread { mediaKey(action) } }
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            android.app.NotificationChannel(MEDIA_CHANNEL, "メディア再生", android.app.NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
+    private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
+        val ms = mediaSession ?: return
+        mediaPlaying = playing
+        if (title.isNotBlank()) mediaTitle = title
+        mediaArtist = artist
+        val meta = android.media.MediaMetadata.Builder()
+            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, mediaTitle.ifBlank { "Narra Browser" })
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, mediaArtist)
+        if (durationMs > 0) meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
+        ms.setMetadata(meta.build())
+        ms.setPlaybackState(
+            android.media.session.PlaybackState.Builder()
+                .setState(
+                    if (playing) android.media.session.PlaybackState.STATE_PLAYING
+                    else android.media.session.PlaybackState.STATE_PAUSED,
+                    positionMs.coerceAtLeast(0), if (playing) 1f else 0f
+                )
+                .setActions(
+                    android.media.session.PlaybackState.ACTION_PLAY or
+                    android.media.session.PlaybackState.ACTION_PAUSE or
+                    android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or
+                    android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                    android.media.session.PlaybackState.ACTION_SEEK_TO
+                ).build()
+        )
+        ms.isActive = true
+        if (playing && android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notifAsked = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9101)
+        }
+        showMediaNotification()
+    }
+
+    private fun mediaActionIntent(action: String): android.app.PendingIntent {
+        val intent = Intent(this, MediaActionReceiver::class.java).setAction(MEDIA_ACTION).putExtra("action", action)
+        return android.app.PendingIntent.getBroadcast(
+            this, action.hashCode(), intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun showMediaNotification() {
+        val ms = mediaSession ?: return
+        val openIntent = android.app.PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = android.app.Notification.Builder(this, MEDIA_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_headset)
+            .setContentTitle(mediaTitle.ifBlank { "Narra Browser" })
+            .setContentText(mediaArtist)
+            .setContentIntent(openIntent)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+            .setOngoing(mediaPlaying)
+            .addAction(android.app.Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                "前へ", mediaActionIntent("prev")).build())
+            .addAction(android.app.Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(
+                    this, if (mediaPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
+                if (mediaPlaying) "一時停止" else "再生",
+                mediaActionIntent(if (mediaPlaying) "pause" else "play")).build())
+            .addAction(android.app.Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                "次へ", mediaActionIntent("next")).build())
+            .setStyle(android.app.Notification.MediaStyle()
+                .setMediaSession(ms.sessionToken)
+                .setShowActionsInCompactView(0, 1, 2))
+        try {
+            getSystemService(android.app.NotificationManager::class.java)?.notify(MEDIA_NOTIF_ID, builder.build())
+        } catch (_: SecurityException) {
+            // 通知権限が無い間は MediaSession のみ
+        }
+    }
+
+    private fun mediaKey(action: String) {
+        val wv = currentTab()?.webView ?: return
+        val js = when {
+            action == "play" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
+            action == "pause" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
+            action.startsWith("seek:") -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.currentTime=" + action.removePrefix("seek:") + ";})()"
+            action == "next" -> MEDIA_NEXT_JS
+            action == "prev" -> MEDIA_PREV_JS
+            else -> "void 0"
+        }
+        wv.evaluateJavascript(js, null)
+    }
+
     private val tabs = ArrayList<BrowserTab>()
     private var cur = -1
     private var nextId = 1
@@ -387,6 +509,7 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        setupMediaSession()
         buildUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { handleBack() }
@@ -688,6 +811,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
+        wv.addJavascriptInterface(MediaBridge(), "NarraMedia")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
         wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com" || YoutubeAds.isYoutubeHost(t.pageHost ?: "")) { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) { if (Prefs.skipDeviceMute) SkipMute.on(this, ms) } else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
@@ -756,6 +880,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mediaActionHandler = null
+        try { getSystemService(android.app.NotificationManager::class.java)?.cancel(MEDIA_NOTIF_ID) } catch (_: Exception) {}
+        mediaSession?.isActive = false
+        mediaSession?.release()
+        mediaSession = null
         SkipMute.off()
         for (t in tabs) { t.webView?.destroy(); t.webView = null }
         super.onDestroy()
@@ -868,6 +997,7 @@ class MainActivity : ComponentActivity() {
             if (url != null) tab.url = url
             applyCosmetic(view, tab)
             if (Prefs.deAmp) view.evaluateJavascript(DEAMP_JS, null)
+            view.evaluateJavascript(MEDIA_REPORT_JS, null)
             if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) Prefs.addHistory(tab.title, url)
             if (isCurrent(tab)) updateBar()
         }
@@ -3401,3 +3531,40 @@ try{
             "if(c&&c.href&&c.href!==location.href&&!/^https?:\\/\\/(www\\.)?google\\./.test(location.href)){location.replace(c.href);}}}catch(e){}})();"
     }
 }
+
+
+// ---- Android メディアコントロール用 ----
+private const val MEDIA_CHANNEL = "narra_media"
+private const val MEDIA_NOTIF_ID = 9102
+private const val MEDIA_ACTION = "com.narra.browser.MEDIA_ACTION"
+@Volatile private var mediaActionHandler: ((String) -> Unit)? = null
+
+class MediaActionReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent) {
+        val action = intent.getStringExtra("action") ?: return
+        mediaActionHandler?.invoke(action)
+    }
+}
+
+private const val MEDIA_REPORT_JS =
+    "(function(){if(window.__narraMediaCtl)return;window.__narraMediaCtl=1;" +
+    "function pick(){var els=Array.prototype.slice.call(document.querySelectorAll('video,audio'));" +
+    "els=els.filter(function(m){return m.readyState>0||!m.paused});" +
+    "els.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;" +
+    "return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});return els[0]}" +
+    "function r(){var m=pick();if(!m||!window.NarraMedia)return;window.__narraMediaEl=m;" +
+    "var md=(navigator.mediaSession&&navigator.mediaSession.metadata)||null;" +
+    "NarraMedia.state(!m.paused&&!m.ended,(md&&md.title)||document.title||'',(md&&md.artist)||''," +
+    "Math.round((m.currentTime||0)*1000),isFinite(m.duration)?Math.round(m.duration*1000):0)}" +
+    "document.addEventListener('play',r,true);document.addEventListener('pause',r,true);" +
+    "document.addEventListener('ended',r,true);setInterval(r,2000);r()})()"
+
+private const val MEDIA_NEXT_JS =
+    "(function(){var s=['[data-testid=\"control-button-skip-forward\"]','.ytp-next-button'," +
+    "'[aria-label*=\"次へ\"]','[aria-label*=\"次の\"]','[aria-label*=\"Next\" i]','[title*=\"Next\" i]'];" +
+    "for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);if(e){e.click();return}}})()"
+
+private const val MEDIA_PREV_JS =
+    "(function(){var s=['[data-testid=\"control-button-skip-back\"]','.ytp-prev-button'," +
+    "'[aria-label*=\"前へ\"]','[aria-label*=\"前の\"]','[aria-label*=\"Previous\" i]','[title*=\"Previous\" i]'];" +
+    "for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);if(e){e.click();return}}})()"
