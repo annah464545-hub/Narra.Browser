@@ -62,6 +62,11 @@ try{
     '.narra-row{display:flex !important;align-items:center !important;gap:6px !important;width:100% !important;max-width:none !important;height:100% !important;padding:0 8px !important;box-sizing:border-box !important;}',
     '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;overflow:hidden !important;}',
     '.narra-left [data-testid^="now-playing-widget"]{width:100% !important;max-width:none !important;min-width:0 !important;}',
+    // 再生バーの「＋/✓」ボタンは、再生画面と同じ「♡/♥」の見た目にする(押したときの動作は、お気に入りの追加・削除に置き換えてある)
+    '.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"お気に入り\"],.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"Liked\"]{position:relative !important;width:30px !important;min-width:30px !important;overflow:visible !important;}',
+    '.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"お気に入り\"] > *,.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"Liked\"] > *{display:none !important;}',
+    '.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"お気に入り\"]::after,.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"Liked\"]::after{content:\"\u2661\";display:block;font-size:24px;line-height:32px;text-align:center;color:#b3b3b3;}',
+    '.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"お気に入り\"][aria-label*=\"削除\"]::after,.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"お気に入り\"][aria-label*=\"Remove\"]::after,.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"Liked\"][aria-label*=\"削除\"]::after,.narra-left [data-testid^=\"now-playing-widget\"] button[aria-label*=\"Liked\"][aria-label*=\"Remove\"]::after{content:\"\u2665\";color:#1ed760;}',
     '.narra-mid{flex:0 0 auto !important;width:176px !important;min-width:176px !important;max-width:none !important;}',
     '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{width:100% !important;max-width:none !important;min-width:0 !important;display:flex !important;justify-content:center !important;align-items:center !important;gap:4px !important;}',
     '.narra-mid [data-testid="playback-position"],.narra-mid [data-testid="playback-duration"]{display:none !important;}',
@@ -1317,7 +1322,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v31 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v32 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """
