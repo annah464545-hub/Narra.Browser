@@ -509,6 +509,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleMediaResume() {
+        if ((currentTab()?.url ?: "").contains("youtube")) return
         if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
         resumeHandler.postDelayed({
