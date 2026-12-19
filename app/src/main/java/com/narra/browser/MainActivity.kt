@@ -408,6 +408,10 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9101)
         }
         showMediaNotification()
+        try {
+            val svc = Intent(this, PlaybackService::class.java)
+            if (playing) startForegroundService(svc) else stopService(svc)
+        } catch (_: Exception) {}
     }
 
     private fun mediaActionIntent(action: String): android.app.PendingIntent {
@@ -3568,3 +3572,19 @@ private const val MEDIA_PREV_JS =
     "(function(){var s=['[data-testid=\"control-button-skip-back\"]','.ytp-prev-button'," +
     "'[aria-label*=\"前へ\"]','[aria-label*=\"前の\"]','[aria-label*=\"Previous\" i]','[title*=\"Previous\" i]'];" +
     "for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);if(e){e.click();return}}})()"
+
+
+class PlaybackService : android.app.Service() {
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val ch = android.app.NotificationChannel("playback", "再生中", android.app.NotificationManager.IMPORTANCE_LOW)
+        getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(ch)
+        val n = android.app.Notification.Builder(this, "playback")
+            .setSmallIcon(android.R.drawable.stat_sys_headset)
+            .setContentTitle("Narra Browser 再生中").setOngoing(true).build()
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            startForeground(9102, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        else startForeground(9102, n)
+        return START_STICKY
+    }
+}
