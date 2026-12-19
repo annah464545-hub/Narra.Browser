@@ -3657,7 +3657,7 @@ class MediaActionReceiver : android.content.BroadcastReceiver() {
 
 private const val MEDIA_REPORT_JS =
     "(function(){if(window.__narraMediaCtl)return;window.__narraMediaCtl=1;" +
-    "function pick(){var els=Array.prototype.slice.call(document.querySelectorAll('video,audio'));" +
+    "function pick(){var els=Array.prototype.slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]);" +
     "els=els.filter(function(m){return m.readyState>0||!m.paused});" +
     "els.sort(function(a,b){var pa=a.paused?0:1,pb=b.paused?0:1;if(pa!==pb)return pb-pa;" +
     "return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});return els[0]}" +
