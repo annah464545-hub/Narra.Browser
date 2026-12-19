@@ -358,6 +358,7 @@ class MainActivity : ComponentActivity() {
     private var lastPlayingAt = 0L
     private var fgPauseClearScheduled = false
     private var pipAutoEnter = false
+    private var ytResumeTries = 0
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -509,7 +510,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleMediaResume() {
-        if ((currentTab()?.url ?: "").contains("youtube")) return
+        if ((currentTab()?.url ?: "").contains("youtube")) {
+            // YouTube は小窓で勝手に止まることがあるが、800ms間隔で再生を
+            // 押し続けると再生/一時停止が入れ替わって音が途切れる。
+            // 小窓の時だけ、間隔を空けて最大3回まで穏やかに再開を試す
+            if (!isInPictureInPictureMode || ytResumeTries >= 3) return
+            if (resumeScheduled) return
+            resumeScheduled = true
+            resumeHandler.postDelayed({
+                resumeScheduled = false
+                if (!wantPlaying || userPaused || mediaPlaying || !isInPictureInPictureMode) return@postDelayed
+                ytResumeTries++
+                val wv = currentTab()?.webView ?: return@postDelayed
+                wv.evaluateJavascript(
+                    "(function(){var b=document.querySelector('.ytp-play-button');" +
+                    "if(b){var l=b.getAttribute('aria-label')||b.title||'';if(/play|再生/i.test(l)){b.click();return}}" +
+                    "var els=Array.prototype.slice.call(document.querySelectorAll('video'));" +
+                    "els=els.filter(function(m){return m.paused&&!m.ended&&m.readyState>0});" +
+                    "els.sort(function(a,b){return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});" +
+                    "if(els[0]){try{var p=els[0].play();if(p&&p.catch)p.catch(function(){})}catch(e){}}})()",
+                    null
+                )
+            }, 2500)
+            return
+        }
         if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
         resumeHandler.postDelayed({
@@ -536,7 +560,7 @@ class MainActivity : ComponentActivity() {
             userPaused = true; wantPlaying = false; fgPauseClearScheduled = false; updatePipAutoEnter(false)
             resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
         } else if (action == "play") {
-            userPaused = false; wantPlaying = true; resumeTries = 0
+            userPaused = false; wantPlaying = true; resumeTries = 0; ytResumeTries = 0
         }
         val wv = currentTab()?.webView ?: return
         val js = when {
@@ -697,7 +721,7 @@ class MainActivity : ComponentActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            column.setPadding(b.left, b.top, b.right, b.bottom)
+            if (isInPictureInPictureMode) column.setPadding(0, 0, 0, 0) else column.setPadding(b.left, b.top, b.right, b.bottom)
             // キーボードが出ている間は、下の「戻る/進む/ホーム…」のバーを隠して、表示を広くする
             bottom.visibility = if (isInPictureInPictureMode || insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
@@ -983,6 +1007,12 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         // 小窓ではアドレス欄と下のバーを隠して映像だけにする。戻ったら元に戻す
         val v = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        if (isInPictureInPictureMode) ytResumeTries = 0
+        // 小窓では余白を消して映像を窓いっぱいに。戻ったら insets で復元
+        if (::column.isInitialized) {
+            if (isInPictureInPictureMode) column.setPadding(0, 0, 0, 0)
+            else ViewCompat.requestApplyInsets(column)
+        }
         if (::topBar.isInitialized) topBar.visibility = v
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
