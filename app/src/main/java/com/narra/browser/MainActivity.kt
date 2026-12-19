@@ -355,6 +355,9 @@ class MainActivity : ComponentActivity() {
     private var appInBackground = false
     private var resumeScheduled = false
     private var resumeTries = 0
+    private var lastPlayingAt = 0L
+    private var fgPauseClearScheduled = false
+    private var pipAutoEnter = false
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -418,9 +421,22 @@ class MainActivity : ComponentActivity() {
         }
         if (playing) {
             wantPlaying = true; userPaused = false; resumeTries = 0
+            lastPlayingAt = android.os.SystemClock.elapsedRealtime()
+            updatePipAutoEnter(true)
         } else if (!appInBackground && !isInPictureInPictureMode) {
-            // 前面で止まったのは利用者の操作として扱い、自動再開しない
-            wantPlaying = false
+            // 前面で止まっても即座に諦めない。ホーム移動や画面消灯の直前に
+            // 一時停止が先に届くと、PiPにも背景再開にも入れなくなるため、
+            // 前面に留まったまま3秒過ぎた時だけ利用者の一時停止として扱う
+            if (!fgPauseClearScheduled) {
+                fgPauseClearScheduled = true
+                resumeHandler.postDelayed({
+                    fgPauseClearScheduled = false
+                    if (!mediaPlaying && !appInBackground && !isInPictureInPictureMode) {
+                        wantPlaying = false
+                        updatePipAutoEnter(false)
+                    }
+                }, 3000)
+            }
         } else if (wantPlaying && !userPaused) {
             // 背景・小窓で勝手に止まった場合だけ、ネイティブ側から再開を試す
             scheduleMediaResume()
@@ -479,8 +495,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun updatePipAutoEnter(enabled: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || pipAutoEnter == enabled) return
+        pipAutoEnter = enabled
+        try {
+            setPictureInPictureParams(
+                android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational(16, 9))
+                    .setAutoEnterEnabled(enabled)
+                    .build()
+            )
+        } catch (_: Exception) { }
+    }
+
     private fun scheduleMediaResume() {
-        if (resumeScheduled || resumeTries >= 20) return
+        if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
         resumeHandler.postDelayed({
             resumeScheduled = false
@@ -491,8 +520,10 @@ class MainActivity : ComponentActivity() {
             wv.evaluateJavascript(
                 "(function(){var b=document.querySelector('[data-testid=\"control-button-playpause\"]');" +
                 "if(b){var l=b.getAttribute('aria-label')||'';if(/play|再生/i.test(l)){b.click();return}}" +
-                "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
-                "if(m&&m.paused){var p=m.play();if(p&&p.catch)p.catch(function(){})}})()",
+                "var els=Array.prototype.slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]);" +
+                "els=els.filter(function(m){return m.paused&&!m.ended&&(m.readyState>0||m.currentTime>0)});" +
+                "els.sort(function(a,b){return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});" +
+                "for(var i=0;i<els.length;i++){try{var p=els[i].play();if(p&&p.catch)p.catch(function(){})}catch(e){}}})()",
                 null
             )
             scheduleMediaResume()
@@ -501,7 +532,7 @@ class MainActivity : ComponentActivity() {
 
     private fun mediaKey(action: String) {
         if (action == "pause") {
-            userPaused = true; wantPlaying = false
+            userPaused = true; wantPlaying = false; fgPauseClearScheduled = false; updatePipAutoEnter(false)
             resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
         } else if (action == "play") {
             userPaused = false; wantPlaying = true; resumeTries = 0
@@ -934,7 +965,7 @@ class MainActivity : ComponentActivity() {
     // ミニプレーヤー (PiP): 再生中にホーム画面などへ移ったら小窓にする
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if ((mediaPlaying || wantPlaying) && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+        if ((mediaPlaying || wantPlaying || (!userPaused && lastPlayingAt > 0 && android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 10000)) && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
             try {
                 enterPictureInPictureMode(
                     android.app.PictureInPictureParams.Builder()
@@ -964,6 +995,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         appInBackground = true
+        if (!userPaused && !mediaPlaying && lastPlayingAt > 0 &&
+            android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 10000) wantPlaying = true
         if (wantPlaying && !userPaused && !mediaPlaying) scheduleMediaResume()
     }
 
