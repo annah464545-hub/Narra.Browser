@@ -109,11 +109,9 @@ class SettingsActivity : Activity() {
         val main = listOf(
             0 to "オフ",
             1 to "軽め: 広告を自動スキップ・広告枠を隠す",
-            3 to "リスト方式: uBlock Origin / AdGuard の YouTube ルールを常に実行(毎日自動更新)",
-            4 to "自動切替: ふだんは軽め。再生待ちの原因を見つけたときだけリスト方式(実験的・不安定)",
-            8 to "軽め+AdGuard方式: 自動スキップに、広告を出させない書き換えを追加(おすすめ)"
+            8 to "軽め+書き換え方式(おすすめ): 自動スキップに、広告を出させない要求の書き換え(AdGuard・uBlock の方式を併用)を追加"
         )
-        val old = mapOf(2 to "強め", 5 to "ネイティブ併用", 6 to "内蔵プレーヤー常用", 7 to "ブラウザ優先")
+        val old = mapOf(2 to "強め", 3 to "リスト方式", 4 to "自動切替", 5 to "ネイティブ併用", 6 to "内蔵プレーヤー常用", 7 to "ブラウザ優先")
         val choices = if (old.containsKey(cur)) main + (cur to "以前の方式を使用中: ${old[cur]}") else main
         val labels = choices.map { it.second }.toTypedArray()
         val sel = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
