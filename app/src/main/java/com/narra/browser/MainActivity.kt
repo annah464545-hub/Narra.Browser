@@ -990,7 +990,7 @@ class MainActivity : ComponentActivity() {
     // ミニプレーヤー (PiP): 再生中にホーム画面などへ移ったら小窓にする
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if ((mediaPlaying || wantPlaying || (!userPaused && lastPlayingAt > 0 && android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 10000)) && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
             try {
                 enterPictureInPictureMode(
                     android.app.PictureInPictureParams.Builder()
