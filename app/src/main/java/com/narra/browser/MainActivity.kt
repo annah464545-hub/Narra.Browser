@@ -364,13 +364,7 @@ class MainActivity : ComponentActivity() {
         val ms = android.media.session.MediaSession(this, "NarraBrowser")
         ms.setCallback(object : android.media.session.MediaSession.Callback() {
             override fun onPlay() { mediaKey("play") }
-            override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (mediaPlaying && android.os.Build.VERSION.SDK_INT >= 26) {
-            try { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9)).build()) } catch (_: Exception) {}
-        }
-    }
-    override fun onPause() { mediaKey("pause") }
+            override fun onPause() { mediaKey("pause") }
             override fun onSkipToNext() { mediaKey("next") }
             override fun onSkipToPrevious() { mediaKey("prev") }
             override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
@@ -487,6 +481,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var column: LinearLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var bottomBar: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var urlBox: EditText
     private lateinit var progressBar: ProgressBar
@@ -564,6 +560,7 @@ class MainActivity : ComponentActivity() {
 
         // 上のバー: アドレス欄＋更新/停止
         val top = LinearLayout(this)
+        topBar = top
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
         top.setPadding(dp(8), dp(6), dp(4), dp(6))
@@ -606,6 +603,7 @@ class MainActivity : ComponentActivity() {
 
         // 下のバー
         val bottom = LinearLayout(this)
+        bottomBar = bottom
         bottom.orientation = LinearLayout.HORIZONTAL
         backBtn = flatButton("戻る") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
         fwdBtn = flatButton("進む") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }
@@ -626,7 +624,7 @@ class MainActivity : ComponentActivity() {
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             column.setPadding(b.left, b.top, b.right, b.bottom)
             // キーボードが出ている間は、下の「戻る/進む/ホーム…」のバーを隠して、表示を広くする
-            bottom.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
+            bottom.visibility = if (isInPictureInPictureMode || insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
     }
@@ -886,6 +884,32 @@ class MainActivity : ComponentActivity() {
             if (!s.enabled) continue
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.wrapper(s), setOf("*"))) } catch (_: Exception) { }
         }
+    }
+
+
+    // ミニプレーヤー (PiP): 再生中にホーム画面などへ移ったら小窓にする
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (mediaPlaying && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+            try {
+                enterPictureInPictureMode(
+                    android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(android.util.Rational(16, 9)).build()
+                )
+            } catch (_: Exception) { }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        // 小窓ではアドレス欄と下のバーを隠して映像だけにする。戻ったら元に戻す
+        val v = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        if (::topBar.isInitialized) topBar.visibility = v
+        if (::bottomBar.isInitialized) bottomBar.visibility = v
+        if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
     }
 
     override fun onResume() {
