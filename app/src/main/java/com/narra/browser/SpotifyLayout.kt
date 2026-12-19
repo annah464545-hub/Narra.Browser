@@ -957,6 +957,66 @@ try{
     }catch(er){}
   },true);
 
+  // ---- 再生バーの「＋/✓」ボタン ----
+  // Spotify 本体は、プレイリストを選ぶ窓を出すが、この画面では正しい位置に出ない。
+  // そこで、再生画面の「♡/♥」と同じく、お気に入りの追加・削除に置き換える。
+  //  ・追加: ボタンをそのまま押す(押すだけで「お気に入りの曲」に入る)
+  //  ・削除: 本体のキー操作(Alt+Shift+B)で切り替える。効かなかったときだけ、ボタンを押す
+  function favBtn(){
+    var w=document.querySelector('[data-testid^="now-playing-widget"]'); if(!w) return null;
+    var bs=w.querySelectorAll('button');
+    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite/i.test(bs[i].getAttribute('aria-label')||'')) return bs[i]; }
+    return null;
+  }
+  function favLiked(b){ return !!b && /削除|remove|解除/i.test(b.getAttribute('aria-label')||''); }
+  var favBusy=false, favPass=false;
+  function favKey(t){
+    try{
+      var o={key:'B',code:'KeyB',keyCode:66,which:66,altKey:true,shiftKey:true,bubbles:true,cancelable:true};
+      (document.body||document).dispatchEvent(new KeyboardEvent(t,o));
+    }catch(e){}
+  }
+  // 窓が出てしまったときの構造を、記録に残す(次の調整のため)
+  function favLogPopup(){
+    try{
+      var ds=document.querySelectorAll('div,section'), pick=null;
+      for(var i=0;i<ds.length;i++){
+        var d=ds[i], t=String(d.textContent||'');
+        if(t.length<600 && /プレイリストに追加|Add to playlist/i.test(t)){ var r=d.getBoundingClientRect(); if(r.width>0 && r.height>0) pick=d; }
+      }
+      if(pick) log('お気に入り: 窓が出た '+String(pick.outerHTML).slice(0,500));
+    }catch(e){}
+  }
+  function favPress(b){ favPass=true; try{ b.click(); }catch(e){} favPass=false; }
+  function favToggle(){
+    if(favBusy) return;
+    favBusy=true; setTimeout(function(){ favBusy=false; },1500);
+    var b=favBtn(); if(!b){ log('お気に入り: ボタンが見つかりません'); return; }
+    if(!favLiked(b)){
+      favPress(b); log('お気に入りに追加');
+      setTimeout(favLogPopup,700);
+    }else{
+      favKey('keydown'); favKey('keyup');
+      setTimeout(function(){
+        var b2=favBtn();
+        if(b2 && !favLiked(b2)){ log('お気に入りから削除(キー操作)'); return; }
+        log('お気に入り: キー操作が効かないので、ボタンを押す');
+        if(b2) favPress(b2);
+        setTimeout(favLogPopup,700);
+      },600);
+    }
+  }
+  window.__narraFav=favToggle;
+  document.addEventListener('click',function(e){
+    try{
+      if(favPass) return;
+      var t=e.target; if(!t || !t.closest) return;
+      var bt=t.closest('button'); if(!bt || bt!==favBtn()) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      favToggle();
+    }catch(x){}
+  },true);
+
   // キーボードが出て、画面の高さが縮んだかを調べる
   var kbMaxH=0, kbW=0, kbOn=false;
   function kbCheck(){
@@ -1257,7 +1317,7 @@ try{
     }catch(e){ out.push('err '+e); }
     return out.join('\n');
   };
-  log('専用レイアウト 版v30 を開始 幅='+@@WIDTH@@);
+  log('専用レイアウト 版v31 を開始 幅='+@@WIDTH@@);
 }catch(e){}
 })();
 """

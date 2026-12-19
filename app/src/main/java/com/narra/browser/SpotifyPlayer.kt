@@ -147,7 +147,7 @@ try{
         else if(n==='prev') click(T('control-button-skip-back'));
         else if(n==='shuffle') click(shuffleBtn());
         else if(n==='repeat') click(T('control-button-repeat'));
-        else if(n==='like') click(likeBtn());
+        else if(n==='like'){ if(window.__narraFav) window.__narraFav(); else click(likeBtn()); }
         else if(n==='trackmenu'){ if(window.__narraTrackMenu) window.__narraTrackMenu(); }
         else if(n==='menuitem'){ if(window.__narraMenuPick) window.__narraMenuPick(a); }
         else if(n==='menucancel'){ if(window.__narraMenuCancel) window.__narraMenuCancel(); }
