@@ -363,8 +363,7 @@ class MainActivity : ComponentActivity() {
         val ms = android.media.session.MediaSession(this, "NarraBrowser")
         ms.setCallback(object : android.media.session.MediaSession.Callback() {
             override fun onPlay() { mediaKey("play") }
-            override fun onPause() {
-        for (t in tabs) t.webView?.dispatchWindowVisibilityChanged(android.view.View.VISIBLE) mediaKey("pause") }
+            override fun onPause() { mediaKey("pause") }
             override fun onSkipToNext() { mediaKey("next") }
             override fun onSkipToPrevious() { mediaKey("prev") }
             override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
@@ -881,6 +880,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        for (t in tabs) t.webView?.dispatchWindowVisibilityChanged(android.view.View.VISIBLE)
         super.onPause()
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
