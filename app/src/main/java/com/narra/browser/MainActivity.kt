@@ -363,7 +363,10 @@ class MainActivity : ComponentActivity() {
         val ms = android.media.session.MediaSession(this, "NarraBrowser")
         ms.setCallback(object : android.media.session.MediaSession.Callback() {
             override fun onPlay() { mediaKey("play") }
-            override fun onPause() { mediaKey("pause") }
+            override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(android.view.View.VISIBLE)
+    }
+    override fun onPause() { mediaKey("pause") }
             override fun onSkipToNext() { mediaKey("next") }
             override fun onSkipToPrevious() { mediaKey("prev") }
             override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
