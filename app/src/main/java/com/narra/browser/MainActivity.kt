@@ -345,6 +345,7 @@ class NarraNetBridge(
 class MainActivity : ComponentActivity() {
 
     // ---- Android メディアコントロール (MediaSession + メディア通知) ----
+    private var lastMediaSig = ""
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
     private var mediaTitle = ""
@@ -407,7 +408,8 @@ class MainActivity : ComponentActivity() {
             notifAsked = true
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9101)
         }
-        showMediaNotification()
+        val sig = playing.toString() + "|" + mediaTitle
+        if (sig != lastMediaSig) { lastMediaSig = sig; showMediaNotification() }
         try {
             val svc = Intent(this, PlaybackService::class.java)
             if (playing) startForegroundService(svc) else stopService(svc)
@@ -434,7 +436,7 @@ class MainActivity : ComponentActivity() {
             .setContentText(mediaArtist)
             .setContentIntent(openIntent)
             .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
-            .setOngoing(mediaPlaying)
+            .setOngoing(mediaPlaying).setOnlyAlertOnce(true)
             .addAction(android.app.Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
                 "前へ", mediaActionIntent("prev")).build())
