@@ -349,6 +349,13 @@ class MainActivity : ComponentActivity() {
     private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
+    // 再生を続けたい意思 (手動一時停止とは別に持つ)。背景で勝手に止まった時だけ自動再開する
+    private var wantPlaying = false
+    private var userPaused = false
+    private var appInBackground = false
+    private var resumeScheduled = false
+    private var resumeTries = 0
+    private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
     private var notifAsked = false
@@ -409,13 +416,23 @@ class MainActivity : ComponentActivity() {
             notifAsked = true
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9101)
         }
+        if (playing) {
+            wantPlaying = true; userPaused = false; resumeTries = 0
+        } else if (!appInBackground && !isInPictureInPictureMode) {
+            // 前面で止まったのは利用者の操作として扱い、自動再開しない
+            wantPlaying = false
+        } else if (wantPlaying && !userPaused) {
+            // 背景・小窓で勝手に止まった場合だけ、ネイティブ側から再開を試す
+            scheduleMediaResume()
+        }
         val sig = playing.toString() + "|" + mediaTitle
         if (sig != lastMediaSig) { lastMediaSig = sig; showMediaNotification() }
-        if (playing != fgServiceOn) {
+        val keepFg = playing || (wantPlaying && !userPaused)
+        if (keepFg != fgServiceOn) {
             try {
                 val svc = Intent(this, PlaybackService::class.java)
-                if (playing) startForegroundService(svc) else stopService(svc)
-                fgServiceOn = playing
+                if (keepFg) startForegroundService(svc) else stopService(svc)
+                fgServiceOn = keepFg
             } catch (_: Exception) {}
         }
     }
@@ -462,7 +479,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun scheduleMediaResume() {
+        if (resumeScheduled || resumeTries >= 20) return
+        resumeScheduled = true
+        resumeHandler.postDelayed({
+            resumeScheduled = false
+            if (!wantPlaying || userPaused || mediaPlaying) return@postDelayed
+            resumeTries++
+            val wv = currentTab()?.webView ?: return@postDelayed
+            // Spotify は公式の再生ボタン経由が確実。無ければメディア要素を直接再生する
+            wv.evaluateJavascript(
+                "(function(){var b=document.querySelector('[data-testid=\"control-button-playpause\"]');" +
+                "if(b){var l=b.getAttribute('aria-label')||'';if(/play|再生/i.test(l)){b.click();return}}" +
+                "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
+                "if(m&&m.paused){var p=m.play();if(p&&p.catch)p.catch(function(){})}})()",
+                null
+            )
+            scheduleMediaResume()
+        }, 800)
+    }
+
     private fun mediaKey(action: String) {
+        if (action == "pause") {
+            userPaused = true; wantPlaying = false
+            resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
+        } else if (action == "play") {
+            userPaused = false; wantPlaying = true; resumeTries = 0
+        }
         val wv = currentTab()?.webView ?: return
         val js = when {
             action == "play" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
@@ -803,10 +846,10 @@ class MainActivity : ComponentActivity() {
     // WebView 自身が不可視通知を受け取る場所で止める必要がある。
     private inner class BgWebView : WebView(this@MainActivity) {
         override fun onWindowVisibilityChanged(visibility: Int) {
-            super.onWindowVisibilityChanged(if (mediaPlaying) View.VISIBLE else visibility)
+            super.onWindowVisibilityChanged(if (mediaPlaying || wantPlaying) View.VISIBLE else visibility)
         }
         override fun onVisibilityChanged(changedView: View, visibility: Int) {
-            super.onVisibilityChanged(changedView, if (mediaPlaying) View.VISIBLE else visibility)
+            super.onVisibilityChanged(changedView, if (mediaPlaying || wantPlaying) View.VISIBLE else visibility)
         }
     }
 
@@ -858,7 +901,7 @@ class MainActivity : ComponentActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
-            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;document.addEventListener('pause',e=>{if(document.visibilityState==='visible')setTimeout(()=>{try{e.target.play()}catch(_){}},500)},true);", setOf("*")))
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;", setOf("*")))
         } catch (_: Exception) { }
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
@@ -891,7 +934,7 @@ class MainActivity : ComponentActivity() {
     // ミニプレーヤー (PiP): 再生中にホーム画面などへ移ったら小窓にする
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (mediaPlaying && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+        if ((mediaPlaying || wantPlaying) && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
             try {
                 enterPictureInPictureMode(
                     android.app.PictureInPictureParams.Builder()
@@ -911,6 +954,17 @@ class MainActivity : ComponentActivity() {
         if (::topBar.isInitialized) topBar.visibility = v
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appInBackground = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        appInBackground = true
+        if (wantPlaying && !userPaused && !mediaPlaying) scheduleMediaResume()
     }
 
     override fun onResume() {
@@ -933,6 +987,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        resumeHandler.removeCallbacksAndMessages(null)
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Exception) {}
         mediaActionHandler = null
         try { getSystemService(android.app.NotificationManager::class.java)?.cancel(MEDIA_NOTIF_ID) } catch (_: Exception) {}
