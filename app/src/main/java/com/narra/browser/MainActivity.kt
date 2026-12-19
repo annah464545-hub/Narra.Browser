@@ -346,6 +346,7 @@ class MainActivity : ComponentActivity() {
 
     // ---- Android メディアコントロール (MediaSession + メディア通知) ----
     private var lastMediaSig = ""
+    private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
     private var mediaTitle = ""
@@ -363,7 +364,13 @@ class MainActivity : ComponentActivity() {
         val ms = android.media.session.MediaSession(this, "NarraBrowser")
         ms.setCallback(object : android.media.session.MediaSession.Callback() {
             override fun onPlay() { mediaKey("play") }
-            override fun onPause() { mediaKey("pause") }
+            override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (mediaPlaying && android.os.Build.VERSION.SDK_INT >= 26) {
+            try { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9)).build()) } catch (_: Exception) {}
+        }
+    }
+    override fun onPause() { mediaKey("pause") }
             override fun onSkipToNext() { mediaKey("next") }
             override fun onSkipToPrevious() { mediaKey("prev") }
             override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
@@ -410,10 +417,13 @@ class MainActivity : ComponentActivity() {
         }
         val sig = playing.toString() + "|" + mediaTitle
         if (sig != lastMediaSig) { lastMediaSig = sig; showMediaNotification() }
-        try {
-            val svc = Intent(this, PlaybackService::class.java)
-            if (playing) startForegroundService(svc) else stopService(svc)
-        } catch (_: Exception) {}
+        if (playing != fgServiceOn) {
+            try {
+                val svc = Intent(this, PlaybackService::class.java)
+                if (playing) startForegroundService(svc) else stopService(svc)
+                fgServiceOn = playing
+            } catch (_: Exception) {}
+        }
     }
 
     private fun mediaActionIntent(action: String): android.app.PendingIntent {
@@ -790,9 +800,21 @@ class MainActivity : ComponentActivity() {
         return DESKTOP_JS.replace("@@FULL@@", full).replace("@@MAJOR@@", full.substringBefore('.'))
     }
 
+    // 再生中は、ホーム画面・画面消灯・他アプリへ移っても WebView へ「見えている」と伝え続ける。
+    // onPause で一度だけ dispatch しても、その後にシステムが不可視を dispatch して上書きするため、
+    // WebView 自身が不可視通知を受け取る場所で止める必要がある。
+    private inner class BgWebView : WebView(this@MainActivity) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(if (mediaPlaying) View.VISIBLE else visibility)
+        }
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, if (mediaPlaying) View.VISIBLE else visibility)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createWebView(t: BrowserTab): WebView {
-        val wv = WebView(this)
+        val wv = BgWebView()
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -880,13 +902,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        for (t in tabs) t.webView?.dispatchWindowVisibilityChanged(android.view.View.VISIBLE)
         super.onPause()
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
     }
 
     override fun onDestroy() {
+        try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Exception) {}
         mediaActionHandler = null
         try { getSystemService(android.app.NotificationManager::class.java)?.cancel(MEDIA_NOTIF_ID) } catch (_: Exception) {}
         mediaSession?.isActive = false
@@ -3584,10 +3606,10 @@ class PlaybackService : android.app.Service() {
         getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(ch)
         val n = android.app.Notification.Builder(this, "playback")
             .setSmallIcon(android.R.drawable.stat_sys_headset)
-            .setContentTitle("Narra Browser 再生中").setOngoing(true).build()
+            .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true).build()
         if (android.os.Build.VERSION.SDK_INT >= 29)
-            startForeground(9102, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        else startForeground(9102, n)
+            startForeground(9103, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        else startForeground(9103, n)
         return START_STICKY
     }
 }
