@@ -552,34 +552,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleMediaResume() {
-        if (false && (currentTab()?.url ?: "").contains("youtube")) {
-            // YouTube は小窓で勝手に止まることがあるが、800ms間隔で再生を
-            // 押し続けると再生/一時停止が入れ替わって音が途切れる。
-            // 小窓の時だけ、2.5秒間隔で穏やかに再開を試す。上限で打ち切ると
-            // 使い切った時点で止まったままになるため、12回を過ぎたら
-            // 10秒間隔に落として、小窓にいる間は試し続ける。
-            // 再開は再生ボタンの表示が「再生」の時だけ押し、video.play() は
-            // 一時停止中の要素にだけ呼ぶので、再生中を止める方向には働かない
-            if (!isInPictureInPictureMode) return
-            if (resumeScheduled) return
-            resumeScheduled = true
-            resumeHandler.postDelayed({
-                resumeScheduled = false
-                if (!wantPlaying || userPaused || mediaPlaying || !isInPictureInPictureMode) return@postDelayed
-                ytResumeTries++
-                val wv = currentTab()?.webView ?: return@postDelayed
-                wv.evaluateJavascript(
-                    "(function(){var b=document.querySelector('.ytp-play-button');" +
-                    "if(b){var l=b.getAttribute('aria-label')||b.title||'';if(/play|再生/i.test(l)){b.click();return}}" +
-                    "var els=Array.prototype.slice.call(document.querySelectorAll('video'));" +
-                    "els=els.filter(function(m){return m.paused&&!m.ended&&m.readyState>0});" +
-                    "els.sort(function(a,b){return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});" +
-                    "if(els[0]){try{var p=els[0].play();if(p&&p.catch)p.catch(function(){})}catch(e){}}})()",
-                    null
-                )
-            }, if (ytResumeTries < 12) 2500L else 10000L)
-            return
-        }
+        // YouTube は自動再開しない (v1.8.56)。v1.8.54 では小窓で再生と
+        // 一時停止を小刻みに繰り返したため、再開の押し合いが原因かどうかを
+        // 切り分ける。再開を止めても止まるなら YouTube 側が止めている。
+        // 小窓表示の全画面化 (PIP_FILL_JS) は v1.8.54 で直ったのでそのまま残す
         if ((currentTab()?.url ?: "").contains("youtube")) return
         if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
@@ -1004,7 +980,7 @@ class MainActivity : ComponentActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
-            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;var _p=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(window.__narraKeep)return;return _p.call(this)};['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
         } catch (_: Exception) { }
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
