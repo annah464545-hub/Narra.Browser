@@ -1081,6 +1081,11 @@ class MainActivity : ComponentActivity() {
         if (wantPlaying && !userPaused && !mediaPlaying) scheduleMediaResume()
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         // 前面に戻ったら一時停止阻止を解除し、手動の一時停止が効くようにする
