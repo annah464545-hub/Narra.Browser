@@ -349,7 +349,6 @@ class MainActivity : ComponentActivity() {
     private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
-    private var wasInPip = false
     // 再生を続けたい意思 (手動一時停止とは別に持つ)。背景で勝手に止まった時だけ自動再開する
     private var wantPlaying = false
     private var userPaused = false
@@ -417,12 +416,6 @@ class MainActivity : ComponentActivity() {
     private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
         val ms = mediaSession ?: return
         mediaPlaying = playing; if (playing) { wantPlaying = true }
-        if (wasInPip && !isInPictureInPictureMode && !appInBackground) {
-            // 全画面ボタンで戻った時も通知タップと同じ復帰処理を通す
-            onPictureInPictureModeChanged(false, resources.configuration)
-            onResume()
-        }
-        wasInPip = isInPictureInPictureMode
         if (title.isNotBlank()) mediaTitle = title
         mediaArtist = artist
         val meta = android.media.MediaMetadata.Builder()
@@ -1084,6 +1077,7 @@ class MainActivity : ComponentActivity() {
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
+            try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) } catch (_: Exception) { }
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0;window.__narraTouched=1;document.querySelectorAll('video').forEach(function(v){if(!v.paused)v.dispatchEvent(new Event('play'))})", null)
             if (mediaPlaying) updatePipAutoEnter(true, force = true)
         }
