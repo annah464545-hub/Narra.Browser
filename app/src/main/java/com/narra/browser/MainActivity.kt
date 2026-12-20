@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
         val ms = mediaSession ?: return
-        mediaPlaying = playing; if (playing) { wantPlaying = true; currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null) }
+        mediaPlaying = playing; if (playing) { wantPlaying = true }
         if (title.isNotBlank()) mediaTitle = title
         mediaArtist = artist
         val meta = android.media.MediaMetadata.Builder()
@@ -588,7 +588,7 @@ class MainActivity : ComponentActivity() {
         val wv = currentTab()?.webView ?: return
         val js = when {
             action == "play" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
-            action == "pause" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
+            action == "pause" -> "(function(){window.__narraKeep=0;var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
             action.startsWith("seek:") -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.currentTime=" + action.removePrefix("seek:") + ";})()"
             action == "next" -> MEDIA_NEXT_JS
             action == "prev" -> MEDIA_PREV_JS
@@ -1017,6 +1017,12 @@ class MainActivity : ComponentActivity() {
         // 無条件だと、再生していない時もホームへ移るたび小窓になってしまう
         val recent = !userPaused && lastPlayingAt > 0 &&
             android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 30000
+        if ((mediaPlaying || wantPlaying || recent) && !userPaused) {
+            // 離れる直前に一時停止阻止を有効化する。再生報告のたびに有効化すると
+            // 手動の一時停止まで止めてしまうため、ここでだけ立てる。
+            // 自動 PiP の早期 return より前に置くこと
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null)
+        }
         if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
             android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
             // Android 12+ で自動 PiP が有効な時はシステムが小窓へ移す。
@@ -1056,7 +1062,10 @@ class MainActivity : ComponentActivity() {
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
-        if (!isInPictureInPictureMode && mediaPlaying) updatePipAutoEnter(true, force = true)
+        if (!isInPictureInPictureMode) {
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+            if (mediaPlaying) updatePipAutoEnter(true, force = true)
+        }
     }
 
     override fun onStart() {
@@ -1074,6 +1083,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 前面に戻ったら一時停止阻止を解除し、手動の一時停止が効くようにする
+        if (!isInPictureInPictureMode) {
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+        }
         SkipMute.recover(this)   // 端末のミュートを解除し損ねていたら、ここで戻す
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
         tabs.forEach { applyRequestedWith(it.webView) }   // 設定の変更を反映
@@ -1087,6 +1100,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 画面消灯など onUserLeaveHint が来ない離脱でも、再生中なら一時停止を阻止する
+        if ((mediaPlaying || wantPlaying) && !userPaused) {
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null)
+        }
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
     }
