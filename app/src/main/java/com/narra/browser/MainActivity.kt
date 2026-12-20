@@ -1021,7 +1021,7 @@ class MainActivity : ComponentActivity() {
             // 離れる直前に一時停止阻止を有効化する。再生報告のたびに有効化すると
             // 手動の一時停止まで止めてしまうため、ここでだけ立てる。
             // 自動 PiP の早期 return より前に置くこと
-            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null)
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
         }
         if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
             android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
@@ -1054,11 +1054,9 @@ class MainActivity : ComponentActivity() {
         // 中に閉じ込められて右へ寄り、左が黒く切れる (v1.8.52 までの実機表示)。
         // そのため video から body までの祖先全部に同じ全画面指定を付ける。
         // TVer など小窓表示が正常なサイトには触らない
-        if ((currentTab()?.url ?: "").contains("youtube")) {
-            currentTab()?.webView?.evaluateJavascript(
-                if (isInPictureInPictureMode) PIP_FILL_JS else PIP_UNFILL_JS, null
-            )
-        }
+        tabs.forEach { it.webView?.evaluateJavascript(
+            if (isInPictureInPictureMode && (it.url ?: "").contains("youtube")) PIP_FILL_JS else PIP_UNFILL_JS, null) }
+        if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null)
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
@@ -1107,7 +1105,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         // 画面消灯など onUserLeaveHint が来ない離脱でも、再生中なら一時停止を阻止する
         if ((mediaPlaying || wantPlaying) && !userPaused) {
-            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null)
+            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
         }
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
