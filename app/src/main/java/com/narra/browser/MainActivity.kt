@@ -552,7 +552,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleMediaResume() {
-        if ((currentTab()?.url ?: "").contains("youtube")) {
+        if ((currentTab()?.url ?: "").contains("youtube")) { return
+            if (false) {
             // YouTube は小窓で勝手に止まることがあるが、800ms間隔で再生を
             // 押し続けると再生/一時停止が入れ替わって音が途切れる。
             // 小窓の時だけ、2.5秒間隔で穏やかに再開を試す。上限で打ち切ると
@@ -1071,7 +1072,8 @@ class MainActivity : ComponentActivity() {
         // 中に閉じ込められて右へ寄り、左が黒く切れる (v1.8.52 までの実機表示)。
         // そのため video から body までの祖先全部に同じ全画面指定を付ける。
         // TVer など小窓表示が正常なサイトには触らない
-        if ((currentTab()?.url ?: "").contains("youtube")) {
+        if ((currentTab()?.url ?: "").contains("youtube")) { return
+            if (false) {
             currentTab()?.webView?.evaluateJavascript(
                 if (isInPictureInPictureMode) PIP_FILL_JS else PIP_UNFILL_JS, null
             )
