@@ -376,9 +376,14 @@ class MainActivity : ComponentActivity() {
         "object-fit:contain!important;background:#000!important}';" +
         "var e=v.parentElement;while(e&&e!==document.documentElement){e.classList.add('narra-pip-anc');e=e.parentElement}})()"
     private val PIP_UNFILL_JS =
-        "(function(){var st=document.getElementById('narra-pip');if(st)st.remove();" +
+        "(function(){var st=document.getElementById('narra-pip');var had=!!st;if(st)st.remove();" +
         "var els=document.querySelectorAll('.narra-pip-anc');" +
-        "for(var i=0;i<els.length;i++)els[i].classList.remove('narra-pip-anc')})()"
+        "for(var i=0;i<els.length;i++)els[i].classList.remove('narra-pip-anc');" +
+        // 小窓の寸法で YouTube が video に付けた inline の width/height が残ると
+        // 戻った後も映像が小さく切れる (v1.8.62 の動画) ため外す
+        "var v=document.querySelector('video');" +
+        "if(had&&v){v.style.removeProperty('width');v.style.removeProperty('height');" +
+        "v.style.removeProperty('max-width');v.style.removeProperty('max-height')}})()"
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -1056,7 +1061,18 @@ class MainActivity : ComponentActivity() {
         // TVer など小窓表示が正常なサイトには触らない
         tabs.forEach { it.webView?.evaluateJavascript(
             if (isInPictureInPictureMode && (it.url ?: "").contains("youtube")) PIP_FILL_JS else PIP_UNFILL_JS, null) }
-        if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null)
+        if (!isInPictureInPictureMode) {
+            // 戻った直後は WebView の寸法がまだ小窓のままのことがあり、その時点で
+            // resize を送っても YouTube は小さい寸法で組み直してしまう。
+            // 寸法が戻ってから効くよう、少し待って2回送る
+            val wv = currentTab()?.webView
+            for (delay in longArrayOf(350L, 900L)) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (!isInPictureInPictureMode) wv?.evaluateJavascript(
+                        "window.dispatchEvent(new Event('resize'))", null)
+                }, delay)
+            }
+        }
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
