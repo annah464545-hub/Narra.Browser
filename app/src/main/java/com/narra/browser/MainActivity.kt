@@ -496,16 +496,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun updatePipAutoEnter(enabled: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < 31 || pipAutoEnter == enabled) return
+    // PiP のパラメータは必ずここで作る。手動 enterPictureInPictureMode に
+    // autoEnter 無しのパラメータを渡すと設定済みの自動 PiP が上書きで消え、
+    // pipAutoEnter フラグが立ったまま再設定もされなくなるため
+    private fun pipParams(autoEnter: Boolean): android.app.PictureInPictureParams {
+        val b = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 9))
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoEnter)
+        try {
+            val wv = currentTab()?.webView
+            if (wv != null && wv.width > 0 && wv.height > 0) {
+                val r = android.graphics.Rect()
+                if (wv.getGlobalVisibleRect(r) && !r.isEmpty) b.setSourceRectHint(r)
+            }
+        } catch (_: Exception) { }
+        return b.build()
+    }
+
+    private fun updatePipAutoEnter(enabled: Boolean, force: Boolean = false) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        if (!force && pipAutoEnter == enabled) return
         pipAutoEnter = enabled
         try {
-            setPictureInPictureParams(
-                android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(android.util.Rational(16, 9))
-                    .setAutoEnterEnabled(enabled)
-                    .build()
-            )
+            setPictureInPictureParams(pipParams(enabled))
         } catch (_: Exception) { }
     }
 
@@ -990,12 +1003,18 @@ class MainActivity : ComponentActivity() {
     // ミニプレーヤー (PiP): 再生中にホーム画面などへ移ったら小窓にする
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+        // 再生中(または直前まで再生)で、利用者が止めていない時だけ小窓にする。
+        // 無条件だと、再生していない時もホームへ移るたび小窓になってしまう
+        val recent = !userPaused && lastPlayingAt > 0 &&
+            android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 30000
+        if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
+            android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+            // Android 12+ で自動 PiP が有効な時はシステムが小窓へ移す。
+            // ここで手動でも enter すると競合して小窓が出ないことがあるため任せる
+            if (android.os.Build.VERSION.SDK_INT >= 31 && pipAutoEnter) return
             try {
-                enterPictureInPictureMode(
-                    android.app.PictureInPictureParams.Builder()
-                        .setAspectRatio(android.util.Rational(16, 9)).build()
-                )
+                pipAutoEnter = true
+                enterPictureInPictureMode(pipParams(true))
             } catch (_: Exception) { }
         }
     }
@@ -1016,6 +1035,8 @@ class MainActivity : ComponentActivity() {
         if (::topBar.isInitialized) topBar.visibility = v
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
+        // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
+        if (!isInPictureInPictureMode && mediaPlaying) updatePipAutoEnter(true, force = true)
     }
 
     override fun onStart() {
