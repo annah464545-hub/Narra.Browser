@@ -580,6 +580,7 @@ class MainActivity : ComponentActivity() {
                 )
             }, if (ytResumeTries < 12) 2500L else 10000L)
             return
+            }
         }
         if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
