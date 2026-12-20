@@ -12,7 +12,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 216
-        versionName = "v1.8.55"
+        versionName = "v1.8.56"
     }
 
     signingConfigs {
