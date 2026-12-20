@@ -527,7 +527,7 @@ class MainActivity : ComponentActivity() {
             // YouTube は小窓で勝手に止まることがあるが、800ms間隔で再生を
             // 押し続けると再生/一時停止が入れ替わって音が途切れる。
             // 小窓の時だけ、間隔を空けて最大3回まで穏やかに再開を試す
-            if (!isInPictureInPictureMode || ytResumeTries >= 3) return
+            if (!isInPictureInPictureMode || ytResumeTries >= 999) return
             if (resumeScheduled) return
             resumeScheduled = true
             resumeHandler.postDelayed({
