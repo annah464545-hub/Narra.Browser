@@ -421,6 +421,12 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9101)
         }
         if (playing) {
+            // 小窓で長く止まった後に再生が始まったら、利用者が再生ボタンを
+            // 押したものとして穏やかな再開の回数を戻す。戻さないと上限3回を
+            // 使い切った後は手で再生しても一瞬動いて止まったままになる。
+            // 自前の再開は一時停止の2.5秒後なので、10秒以上の間隔で区別できる
+            if (isInPictureInPictureMode && lastPlayingAt > 0 &&
+                android.os.SystemClock.elapsedRealtime() - lastPlayingAt > 10000) ytResumeTries = 0
             wantPlaying = true; userPaused = false; resumeTries = 0
             lastPlayingAt = android.os.SystemClock.elapsedRealtime()
             updatePipAutoEnter(true)
@@ -503,12 +509,8 @@ class MainActivity : ComponentActivity() {
         val b = android.app.PictureInPictureParams.Builder()
             .setAspectRatio(android.util.Rational(16, 9))
         if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoEnter)
-        try {
-            val wv = currentTab()?.webView
-            if (wv != null && wv.width > 0 && wv.height > 0) {
-                val r = android.graphics.Rect()
-            }
-        } catch (_: Exception) { }
+        // sourceRectHint は付けない。WebView 全体の矩形を渡すと小窓の表示が
+        // 右へ寄って左が黒く切れる (v1.8.48 の実機スクリーンショット)
         return b.build()
     }
 
