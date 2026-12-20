@@ -349,6 +349,7 @@ class MainActivity : ComponentActivity() {
     private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
+    private var wasInPip = false
     // 再生を続けたい意思 (手動一時停止とは別に持つ)。背景で勝手に止まった時だけ自動再開する
     private var wantPlaying = false
     private var userPaused = false
@@ -416,7 +417,12 @@ class MainActivity : ComponentActivity() {
     private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
         val ms = mediaSession ?: return
         mediaPlaying = playing; if (playing) { wantPlaying = true }
-        if (!isInPictureInPictureMode && !appInBackground) currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0;window.__narraTouched=1", null)
+        if (wasInPip && !isInPictureInPictureMode && !appInBackground) {
+            // 全画面ボタンで戻った時も通知タップと同じ復帰処理を通す
+            onPictureInPictureModeChanged(false, resources.configuration)
+            onResume()
+        }
+        wasInPip = isInPictureInPictureMode
         if (title.isNotBlank()) mediaTitle = title
         mediaArtist = artist
         val meta = android.media.MediaMetadata.Builder()
