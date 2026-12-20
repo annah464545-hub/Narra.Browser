@@ -1084,9 +1084,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // 前面に戻ったら一時停止阻止を解除し、手動の一時停止が効くようにする
-        if (!isInPictureInPictureMode) {
-            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
-        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+        }, 500)
         SkipMute.recover(this)   // 端末のミュートを解除し損ねていたら、ここで戻す
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
         tabs.forEach { applyRequestedWith(it.webView) }   // 設定の変更を反映
