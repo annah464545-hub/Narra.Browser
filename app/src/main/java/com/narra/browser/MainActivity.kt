@@ -980,7 +980,7 @@ class MainActivity : ComponentActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
-            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;var _p=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(window.__narraKeep)return;return _p.call(this)};['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;var _p=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(window.__narraKeep&&!window.__narraTouched)return;return _p.call(this)};document.addEventListener('touchstart',function(){window.__narraTouched=1},true);document.addEventListener('click',function(){window.__narraTouched=1},true);['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
         } catch (_: Exception) { }
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
