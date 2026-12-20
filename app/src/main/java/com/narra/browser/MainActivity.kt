@@ -359,6 +359,26 @@ class MainActivity : ComponentActivity() {
     private var fgPauseClearScheduled = false
     private var pipAutoEnter = false
     private var ytResumeTries = 0
+    private var ytPlayingSince = 0L
+
+    // 小窓表示: video の祖先全部を全画面化する。戻る時はクラスと style を外す
+    private val PIP_FILL_JS =
+        "(function(){var v=document.querySelector('video');if(!v)return;" +
+        "var st=document.getElementById('narra-pip');" +
+        "if(!st){st=document.createElement('style');st.id='narra-pip';" +
+        "(document.head||document.documentElement).appendChild(st)}" +
+        "st.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important}" +
+        ".narra-pip-anc{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;" +
+        "max-width:none!important;max-height:none!important;transform:none!important;overflow:visible!important;" +
+        "background:#000!important;z-index:2147483647!important;" +
+        "margin:0!important;padding:0!important}" +
+        "video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;transform:none!important;" +
+        "object-fit:contain!important;background:#000!important}';" +
+        "var e=v.parentElement;while(e&&e!==document.documentElement){e.classList.add('narra-pip-anc');e=e.parentElement}})()"
+    private val PIP_UNFILL_JS =
+        "(function(){var st=document.getElementById('narra-pip');if(st)st.remove();" +
+        "var els=document.querySelectorAll('.narra-pip-anc');" +
+        "for(var i=0;i<els.length;i++)els[i].classList.remove('narra-pip-anc')})()"
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -427,10 +447,17 @@ class MainActivity : ComponentActivity() {
             // 自前の再開は一時停止の2.5秒後なので、10秒以上の間隔で区別できる
             if (isInPictureInPictureMode && lastPlayingAt > 0 &&
                 android.os.SystemClock.elapsedRealtime() - lastPlayingAt > 10000) ytResumeTries = 0
+            // 小窓で15秒以上続けて再生できたら、再開回数を戻す。戻さないと
+            // 一瞬動いて止まるを繰り返すうちに上限を使い切り、止まったままになる
+            if (isInPictureInPictureMode) {
+                if (ytPlayingSince == 0L) ytPlayingSince = android.os.SystemClock.elapsedRealtime()
+                else if (android.os.SystemClock.elapsedRealtime() - ytPlayingSince > 15000) ytResumeTries = 0
+            }
             wantPlaying = true; userPaused = false; resumeTries = 0
             lastPlayingAt = android.os.SystemClock.elapsedRealtime()
             updatePipAutoEnter(true)
         } else if (!appInBackground && !isInPictureInPictureMode) {
+            ytPlayingSince = 0L
             // 前面で止まっても即座に諦めない。ホーム移動や画面消灯の直前に
             // 一時停止が先に届くと、PiPにも背景再開にも入れなくなるため、
             // 前面に留まったまま3秒過ぎた時だけ利用者の一時停止として扱う
@@ -445,6 +472,7 @@ class MainActivity : ComponentActivity() {
                 }, 3000)
             }
         } else if (wantPlaying && !userPaused) {
+            ytPlayingSince = 0L
             // 背景・小窓で勝手に止まった場合だけ、ネイティブ側から再開を試す
             scheduleMediaResume()
         }
@@ -527,8 +555,12 @@ class MainActivity : ComponentActivity() {
         if ((currentTab()?.url ?: "").contains("youtube")) {
             // YouTube は小窓で勝手に止まることがあるが、800ms間隔で再生を
             // 押し続けると再生/一時停止が入れ替わって音が途切れる。
-            // 小窓の時だけ、間隔を空けて最大3回まで穏やかに再開を試す
-            if (!isInPictureInPictureMode || ytResumeTries >= 3) return
+            // 小窓の時だけ、2.5秒間隔で穏やかに再開を試す。上限で打ち切ると
+            // 使い切った時点で止まったままになるため、12回を過ぎたら
+            // 10秒間隔に落として、小窓にいる間は試し続ける。
+            // 再開は再生ボタンの表示が「再生」の時だけ押し、video.play() は
+            // 一時停止中の要素にだけ呼ぶので、再生中を止める方向には働かない
+            if (!isInPictureInPictureMode) return
             if (resumeScheduled) return
             resumeScheduled = true
             resumeHandler.postDelayed({
@@ -545,7 +577,7 @@ class MainActivity : ComponentActivity() {
                     "if(els[0]){try{var p=els[0].play();if(p&&p.catch)p.catch(function(){})}catch(e){}}})()",
                     null
                 )
-            }, 2500)
+            }, if (ytResumeTries < 12) 2500L else 10000L)
             return
         }
         if (resumeScheduled || resumeTries >= 60) return
@@ -1027,14 +1059,23 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         // 小窓ではアドレス欄と下のバーを隠して映像だけにする。戻ったら元に戻す
         val v = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-        if (isInPictureInPictureMode) ytResumeTries = 0
+        if (isInPictureInPictureMode) { ytResumeTries = 0; ytPlayingSince = 0L }
         // 小窓では余白を消して映像を窓いっぱいに。戻ったら insets で復元
         if (::column.isInitialized) {
             if (isInPictureInPictureMode) column.setPadding(0, 0, 0, 0)
             else ViewCompat.requestApplyInsets(column)
         }
         if (::topBar.isInitialized) topBar.visibility = v
-        currentTab()?.webView?.evaluateJavascript(if (isInPictureInPictureMode) "(function(){var st=document.getElementById('narra-pip');if(!st){st=document.createElement('style');st.id='narra-pip';document.head.appendChild(st)}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}'})()" else "(function(){var st=document.getElementById('narra-pip');if(st)st.remove()})()", null)
+        // YouTube 小窓では映像を窓いっぱいにする。video 要素だけを fixed にしても、
+        // 親のプレイヤーが transform / overflow:hidden を持つと fixed はその親の
+        // 中に閉じ込められて右へ寄り、左が黒く切れる (v1.8.52 までの実機表示)。
+        // そのため video から body までの祖先全部に同じ全画面指定を付ける。
+        // TVer など小窓表示が正常なサイトには触らない
+        if ((currentTab()?.url ?: "").contains("youtube")) {
+            currentTab()?.webView?.evaluateJavascript(
+                if (isInPictureInPictureMode) PIP_FILL_JS else PIP_UNFILL_JS, null
+            )
+        }
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
