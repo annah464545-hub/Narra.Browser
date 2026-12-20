@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateMediaControls(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
         val ms = mediaSession ?: return
-        mediaPlaying = playing; if (playing) wantPlaying = true
+        mediaPlaying = playing; if (playing) { wantPlaying = true; currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1", null) }
         if (title.isNotBlank()) mediaTitle = title
         mediaArtist = artist
         val meta = android.media.MediaMetadata.Builder()
