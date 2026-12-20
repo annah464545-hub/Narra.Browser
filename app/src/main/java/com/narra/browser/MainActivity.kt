@@ -1034,6 +1034,7 @@ class MainActivity : ComponentActivity() {
             else ViewCompat.requestApplyInsets(column)
         }
         if (::topBar.isInitialized) topBar.visibility = v
+        currentTab()?.webView?.evaluateJavascript(if (isInPictureInPictureMode) "(function(){var st=document.getElementById('narra-pip');if(!st){st=document.createElement('style');st.id='narra-pip';document.head.appendChild(st)}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}'})()" else "(function(){var st=document.getElementById('narra-pip');if(st)st.remove()})()", null)
         if (::bottomBar.isInitialized) bottomBar.visibility = v
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
