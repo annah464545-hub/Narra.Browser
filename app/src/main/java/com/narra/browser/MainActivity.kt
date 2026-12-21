@@ -1078,6 +1078,8 @@ class MainActivity : ComponentActivity() {
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
             try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) } catch (_: Exception) { }
+            currentTab()?.webView?.onResume(); currentTab()?.webView?.resumeTimers()
+            currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.playVideo)mp.playVideo()})()", null)
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0;window.__narraTouched=1;document.querySelectorAll('video').forEach(function(v){if(!v.paused)v.dispatchEvent(new Event('play'))})", null)
             if (mediaPlaying) updatePipAutoEnter(true, force = true)
         }
