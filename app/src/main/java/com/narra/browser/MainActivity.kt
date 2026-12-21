@@ -1603,6 +1603,7 @@ class MainActivity : ComponentActivity() {
         }
         items.add("ブックマーク" to { showBookmarks() })
         items.add("履歴" to { showHistory() })
+        if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
         items.add("ダウンロード" to {
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
         })
