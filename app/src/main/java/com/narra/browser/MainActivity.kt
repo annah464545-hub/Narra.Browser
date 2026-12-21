@@ -1076,9 +1076,29 @@ class MainActivity : ComponentActivity() {
         if (::progressBar.isInitialized && isInPictureInPictureMode) progressBar.visibility = View.INVISIBLE
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
-            currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+            releaseKeepAndSync()
             if (mediaPlaying) updatePipAutoEnter(true, force = true)
         }
+    }
+
+    // 小窓から戻ったら、一時停止阻止を解除するだけでなく再生状態を同期し直す。
+    // 小窓中は YouTube の pause() を止めるため、YouTube 側の表示だけ
+    // 「一時停止中」になって実再生とずれることがある (戻った後に再生マークが
+    // 出て一時停止できない、v1.8.64/v1.8.70/v1.8.72 の実機症状)。
+    // 戻った直後に一度だけ実 pause→play を通すと pause/play イベントで
+    // 表示が実再生に合い、その後の一時停止が効くようになる。
+    // 小窓を×で閉じた場合 (背景のまま) は同期しない。
+    private fun releaseKeepAndSync() {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!isInPictureInPictureMode && !appInBackground) {
+                currentTab()?.webView?.evaluateJavascript(
+                    "(function(){if(!window.__narraKeep)return;window.__narraKeep=0;" +
+                    "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
+                    "if(m&&!m.paused){m.pause();setTimeout(function(){m.play()},150)}})()",
+                    null
+                )
+            }
+        }, 700)
     }
 
     override fun onStart() {
@@ -1095,16 +1115,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
+        // 触れたら解除+同期を予約する (単に解除だけだと表示のずれが残る)
+        if (!isInPictureInPictureMode) releaseKeepAndSync()
         return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {
         super.onResume()
-        // 前面に戻ったら一時停止阻止を解除し、手動の一時停止が効くようにする
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            if (!isInPictureInPictureMode) currentTab()?.webView?.evaluateJavascript("window.__narraKeep=0", null)
-        }, 500)
+        // 前面に戻ったら一時停止阻止を解除し、再生状態を同期し直す
+        releaseKeepAndSync()
         SkipMute.recover(this)   // 端末のミュートを解除し損ねていたら、ここで戻す
         if (YtNative.active) YtNative.notifyEnd(tabs.map { it.webView })   // 内蔵プレイヤーから戻った
         tabs.forEach { applyRequestedWith(it.webView) }   // 設定の変更を反映
