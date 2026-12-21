@@ -561,7 +561,6 @@ class MainActivity : ComponentActivity() {
         // 一時停止を小刻みに繰り返したため、再開の押し合いが原因かどうかを
         // 切り分ける。再開を止めても止まるなら YouTube 側が止めている。
         // 小窓表示の全画面化 (PIP_FILL_JS) は v1.8.54 で直ったのでそのまま残す
-        if ((currentTab()?.url ?: "").contains("youtube")) return
         if (resumeScheduled || resumeTries >= 60) return
         resumeScheduled = true
         resumeHandler.postDelayed({
@@ -985,7 +984,7 @@ class MainActivity : ComponentActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
-            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;var _p=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(window.__narraKeep&&!window.__narraTouched)return;return _p.call(this)};document.addEventListener('touchstart',function(){window.__narraTouched=1},true);document.addEventListener('click',function(){window.__narraTouched=1},true);['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
         } catch (_: Exception) { }
         try {
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SPOTIFY_EME_JS, SPOTIFY_ORIGINS))
