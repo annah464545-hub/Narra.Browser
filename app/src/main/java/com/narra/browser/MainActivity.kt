@@ -1066,7 +1066,7 @@ class MainActivity : ComponentActivity() {
         // 止まっていたら再生し直す (再生中なら何もしない)
         if (wantPlaying && !userPaused) {
             val wv2 = currentTab()?.webView
-            for (delay in longArrayOf(0L, 400L)) {
+            for (delay in longArrayOf(0L, 150L, 400L, 800L)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                     if (wantPlaying && !userPaused) wv2?.evaluateJavascript(
                         "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');" +
@@ -1083,8 +1083,14 @@ class MainActivity : ComponentActivity() {
             val wv = currentTab()?.webView
             for (delay in longArrayOf(350L, 900L)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    if (!isInPictureInPictureMode) wv?.evaluateJavascript(
-                        "window.dispatchEvent(new Event('resize'))", null)
+                    if (!isInPictureInPictureMode) {
+                        // 戻る遷移中に onPause が小窓表示を付け直すと、最初の解除が
+                        // 空振りして再生画面だけ残ることがある。resize と一緒に
+                        // 解除も送り直す (v1.8.81)
+                        wv?.evaluateJavascript(PIP_UNFILL_JS, null)
+                        wv?.evaluateJavascript(
+                            "window.dispatchEvent(new Event('resize'))", null)
+                    }
                 }, delay)
             }
         }
@@ -1108,6 +1114,10 @@ class MainActivity : ComponentActivity() {
     private fun releaseKeepAndSync() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (!isInPictureInPictureMode && !appInBackground) {
+                // 触れた時・前面復帰時にも小窓表示の解除を送る。解除は
+                // onPictureInPictureModeChanged の1回だけだと、遷移中の
+                // 付け直しで再生画面だけ残ることがある (v1.8.81)
+                tabs.forEach { it.webView?.evaluateJavascript(PIP_UNFILL_JS, null) }
                 currentTab()?.webView?.evaluateJavascript(
                     "(function(){window.__narraKeep=0;" +
                     "var mp=document.getElementById('movie_player');" +
