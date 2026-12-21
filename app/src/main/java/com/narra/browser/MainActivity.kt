@@ -382,7 +382,7 @@ class MainActivity : ComponentActivity() {
         // 小窓の寸法で YouTube が video に付けた inline の width/height が残ると
         // 戻った後も映像が小さく切れる (v1.8.62 の動画) ため外す
         "var v=document.querySelector('video');" +
-        "if(v){v.style.removeProperty('width');v.style.removeProperty('height');" +
+        "if(had&&v){v.style.removeProperty('width');v.style.removeProperty('height');" +
         "v.style.removeProperty('max-width');v.style.removeProperty('max-height')}})()"
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
