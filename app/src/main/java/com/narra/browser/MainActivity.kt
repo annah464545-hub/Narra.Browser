@@ -1099,6 +1099,7 @@ class MainActivity : ComponentActivity() {
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
             releaseKeepAndSync()
+        if (!isInPictureInPictureMode) { val wv=currentTab()?.webView; wv?.postDelayed({ if (!isInPictureInPictureMode) { wv.evaluateJavascript(PIP_UNFILL_JS, null); wv.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null) } }, 600) }
             if (mediaPlaying) updatePipAutoEnter(true, force = true)
         }
     }
