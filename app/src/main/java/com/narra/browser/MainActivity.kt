@@ -1026,7 +1026,7 @@ class MainActivity : ComponentActivity() {
             // 手動の一時停止まで止めてしまうため、ここでだけ立てる。
             // 自動 PiP の早期 return より前に置くこと
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
-            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality)mp.setPlaybackQuality('small')})()", null) }
+            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
         }
         if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
             android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
@@ -1109,7 +1109,10 @@ class MainActivity : ComponentActivity() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (!isInPictureInPictureMode && !appInBackground) {
                 currentTab()?.webView?.evaluateJavascript(
-                    "(function(){if(!window.__narraKeep)return;window.__narraKeep=0;" +
+                    "(function(){window.__narraKeep=0;" +
+                    "var mp=document.getElementById('movie_player');" +
+                    "if(mp&&mp.setPlaybackQuality&&window.__narraSavedQuality&&window.__narraSavedQuality!='small')mp.setPlaybackQuality(window.__narraSavedQuality);" +
+                    "window.__narraSavedQuality=null;" +
                     "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
                     // 実 pause->play は戻った時の一瞬の停止になるため、再生中なら
                     // play/playing イベントだけを送って表示を実再生に合わせる
@@ -1160,7 +1163,7 @@ class MainActivity : ComponentActivity() {
         // 画面消灯など onUserLeaveHint が来ない離脱でも、再生中なら一時停止を阻止する
         if ((mediaPlaying || wantPlaying) && !userPaused) {
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
-            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality)mp.setPlaybackQuality('small')})()", null) }
+            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
         }
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
