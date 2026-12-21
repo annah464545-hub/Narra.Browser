@@ -380,13 +380,16 @@ class MainActivity : ComponentActivity() {
         "var els=document.querySelectorAll('.narra-pip-anc');" +
         "for(var i=0;i<els.length;i++)els[i].classList.remove('narra-pip-anc');" +
         // 小窓の寸法で YouTube が video に付けた inline の width/height が残ると
-        // 戻った後も映像が小さく切れる (v1.8.62 の動画) ため外す
+        // 戻った後も映像が小さく切れる (v1.8.62 の動画) ため、小窓表示を
+        // 付けていた時だけ外して resize で組み直させる。
+        // top/left/position/transform 等は YouTube が通常表示で video を
+        // プレイヤーの窓に収めるために付けている指定なので、外すと再生画面が
+        // 窓から外れて下へ落ち、黒い窓だけ残る (v1.8.86-88 実機: 復帰直後は
+        // 正常で、700ms 後の解除で下がって見えなくなる)。位置系は触らない。
+        // 小窓表示が無い時の解除 (タッチ・前面復帰・タスク復帰) は何もしない
         "var v=document.querySelector('video');" +
-        // had で門番しない: 先の解除で style が消えた後に YouTube が小窓寸法の
-        // inline (top/left/transform 等) を付けると、後の解除が空振りして
-        // 再生画面が下/中央に残る (v1.8.81-85 実機)。位置系も毎回外す
-        "if(v){['width','height','max-width','max-height','top','left','right','bottom','inset','transform','position'].forEach(function(k){v.style.removeProperty(k)})}" +
-        "window.dispatchEvent(new Event('resize'))})()"
+        "if(had&&v){['width','height','max-width','max-height'].forEach(function(k){v.style.removeProperty(k)})}" +
+        "if(had)window.dispatchEvent(new Event('resize'))})()"
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -1092,7 +1095,7 @@ class MainActivity : ComponentActivity() {
                         // 解除も送り直す (v1.8.81)
                         wv?.evaluateJavascript(PIP_UNFILL_JS, null)
                         wv?.evaluateJavascript(
-                            "window.dispatchEvent(new Event('resize'));var v=document.querySelector('video');if(v)v.scrollIntoView()", null)
+                            "window.dispatchEvent(new Event('resize'))", null)
                     }
                 }, delay)
             }
@@ -1185,7 +1188,7 @@ class MainActivity : ComponentActivity() {
             // ここでは小窓表示 (PIP_FILL) を付けない。タスク一覧を開いただけでも
             // onPause は来るため、小窓にならない離脱で付けると戻った時に
             // 再生画面だけ/位置ずれが残る (2026-12-22 実機: タスクを並べて戻すと発生)。
-            // 小窓表示は onUserLeaveHint と onPictureInPictureModeChanged(true) で付ける
+            // 小窓表示は実際に小窓へ入った時 (onPictureInPictureModeChanged(true)) だけ付ける
         }
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
