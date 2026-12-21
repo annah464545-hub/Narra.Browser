@@ -719,7 +719,7 @@ class MainActivity : ComponentActivity() {
         reloadBtn = flatButton("更新") {
             val t = currentTab()
             val wv = t?.webView
-            if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else wv.reload() }
+            if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
         top.addView(reloadBtn, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
