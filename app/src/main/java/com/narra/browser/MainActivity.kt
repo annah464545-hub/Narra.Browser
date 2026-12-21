@@ -1566,20 +1566,25 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ ダイアログ
     private fun showTabsDialog() {
-        val labels = tabs.mapIndexed { i, t ->
-            val name = t.title.ifEmpty { t.url }
-            (if (i == cur) "● " else "   ") + name
-        }.toTypedArray()
-        val d = AlertDialog.Builder(this).setTitle("タブ(長押しで閉じる)")
-            .setItems(labels) { _, i -> selectTab(i) }
+        val grid = android.widget.GridLayout(this).apply { columnCount = 2; setPadding(24,24,24,24) }
+        val scroll = android.widget.ScrollView(this).apply { addView(grid) }
+        lateinit var d: AlertDialog
+        tabs.forEachIndexed { i, t ->
+            val card = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(12,12,12,12) }
+            val head = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            head.addView(android.widget.TextView(this).apply { text = (if (i==cur) "● " else "") + t.title.ifEmpty { t.url }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+            head.addView(android.widget.TextView(this).apply { text = "×"; textSize = 22f; setPadding(24,0,8,0); setOnClickListener { d.dismiss(); closeTab(i) } })
+            card.addView(head)
+            val img = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(420, 560); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+            try { val wv=t.webView; if (wv!=null && wv.width>0) { val bmp=android.graphics.Bitmap.createBitmap(wv.width, wv.height, android.graphics.Bitmap.Config.ARGB_8888); wv.draw(android.graphics.Canvas(bmp)); img.setImageBitmap(bmp) } } catch (_: Exception) {}
+            card.addView(img)
+            card.setOnClickListener { d.dismiss(); selectTab(i) }
+            grid.addView(card)
+        }
+        d = AlertDialog.Builder(this).setTitle("タブ").setView(scroll)
             .setPositiveButton("新しいタブ") { _, _ -> openNewTab(Prefs.homepage) }
             .setNegativeButton("閉じる", null).create()
         d.show()
-        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
-            d.dismiss()
-            closeTab(pos)
-            true
-        }
     }
 
     private fun showMenu() {
