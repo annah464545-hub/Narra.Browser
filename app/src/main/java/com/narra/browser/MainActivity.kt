@@ -1029,7 +1029,7 @@ class MainActivity : ComponentActivity() {
             // 手動の一時停止まで止めてしまうため、ここでだけ立てる。
             // 自動 PiP の早期 return より前に置くこと
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
-            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
+            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
         }
         if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
             android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
