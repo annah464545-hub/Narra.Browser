@@ -1060,6 +1060,20 @@ class MainActivity : ComponentActivity() {
         // TVer など小窓表示が正常なサイトには触らない
         tabs.forEach { it.webView?.evaluateJavascript(
             if (isInPictureInPictureMode && (it.url ?: "").contains("youtube")) PIP_FILL_JS else PIP_UNFILL_JS, null) }
+        // 移行の瞬間にサイト側が止めた場合、800ms 周期の自動再開を待つと
+        // 一瞬の停止が長く感じる。再生を続けたい時だけ即時と400ms後に
+        // 止まっていたら再生し直す (再生中なら何もしない)
+        if (wantPlaying && !userPaused) {
+            val wv2 = currentTab()?.webView
+            for (delay in longArrayOf(0L, 400L)) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (wantPlaying && !userPaused) wv2?.evaluateJavascript(
+                        "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');" +
+                        "if(m&&m.paused&&!m.ended){try{var p=m.play();if(p&&p.catch)p.catch(function(){})}catch(e){}}})()",
+                        null)
+                }, delay)
+            }
+        }
         if (!isInPictureInPictureMode) {
             currentTab()?.webView?.setInitialScale(0); currentTab()?.webView?.requestLayout()
             // 戻った直後は WebView の寸法がまだ小窓のままのことがあり、その時点で
@@ -1086,8 +1100,9 @@ class MainActivity : ComponentActivity() {
     // 小窓中は YouTube の pause() を止めるため、YouTube 側の表示だけ
     // 「一時停止中」になって実再生とずれることがある (戻った後に再生マークが
     // 出て一時停止できない、v1.8.64/v1.8.70/v1.8.72 の実機症状)。
-    // 戻った直後に一度だけ実 pause→play を通すと pause/play イベントで
-    // 表示が実再生に合い、その後の一時停止が効くようになる。
+    // v1.8.73〜74 は実 pause→play で同期したが、戻った時の一瞬の停止に
+    // なった。v1.8.75 は同期自体を外したため一時停止が再発する恐れがある。
+    // v1.8.76 は再生を止めず play/playing イベントだけ送って同期を試みる。
     // 小窓を×で閉じた場合 (背景のまま) は同期しない。
     private fun releaseKeepAndSync() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -1095,7 +1110,10 @@ class MainActivity : ComponentActivity() {
                 currentTab()?.webView?.evaluateJavascript(
                     "(function(){if(!window.__narraKeep)return;window.__narraKeep=0;" +
                     "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
-                    "})()",
+                    // 実 pause->play は戻った時の一瞬の停止になるため、再生中なら
+                    // play/playing イベントだけを送って表示を実再生に合わせる
+                    "if(m&&!m.paused){try{m.dispatchEvent(new Event('play'));" +
+                    "m.dispatchEvent(new Event('playing'))}catch(e){}}})()",
                     null
                 )
             }
