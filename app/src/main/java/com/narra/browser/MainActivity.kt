@@ -1095,7 +1095,7 @@ class MainActivity : ComponentActivity() {
                 currentTab()?.webView?.evaluateJavascript(
                     "(function(){if(!window.__narraKeep)return;window.__narraKeep=0;" +
                     "var m=window.__narraMediaEl||document.querySelector('video,audio');" +
-                    "if(m&&!m.paused){m.pause();setTimeout(function(){m.play()},150)}})()",
+                    "})()",
                     null
                 )
             }
