@@ -382,8 +382,11 @@ class MainActivity : ComponentActivity() {
         // 小窓の寸法で YouTube が video に付けた inline の width/height が残ると
         // 戻った後も映像が小さく切れる (v1.8.62 の動画) ため外す
         "var v=document.querySelector('video');" +
-        "if(had&&v){v.style.removeProperty('width');v.style.removeProperty('height');" +
-        "v.style.removeProperty('max-width');v.style.removeProperty('max-height')}})()"
+        // had で門番しない: 先の解除で style が消えた後に YouTube が小窓寸法の
+        // inline (top/left/transform 等) を付けると、後の解除が空振りして
+        // 再生画面が下/中央に残る (v1.8.81-85 実機)。位置系も毎回外す
+        "if(v){['width','height','max-width','max-height','top','left','right','bottom','inset','transform','position'].forEach(function(k){v.style.removeProperty(k)})}" +
+        "window.dispatchEvent(new Event('resize'))})()"
     private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaTitle = ""
     private var mediaArtist = ""
@@ -1099,7 +1102,6 @@ class MainActivity : ComponentActivity() {
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
             releaseKeepAndSync()
-        if (!isInPictureInPictureMode) { val wv=currentTab()?.webView; wv?.postDelayed({ if (!isInPictureInPictureMode) { wv.evaluateJavascript(PIP_UNFILL_JS, null); wv.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null) } }, 600) }
             if (mediaPlaying) updatePipAutoEnter(true, force = true)
         }
     }
@@ -1154,6 +1156,12 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // タスク一覧から戻った時は focus 復帰でも解除+同期する (v1.8.86)
+        if (hasFocus && !isInPictureInPictureMode) releaseKeepAndSync()
+    }
+
     override fun onResume() {
         super.onResume()
         // 前面に戻ったら一時停止阻止を解除し、再生状態を同期し直す
@@ -1174,7 +1182,10 @@ class MainActivity : ComponentActivity() {
         // 画面消灯など onUserLeaveHint が来ない離脱でも、再生中なら一時停止を阻止する
         if ((mediaPlaying || wantPlaying) && !userPaused) {
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
-            if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript(PIP_FILL_JS, null); currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
+            // ここでは小窓表示 (PIP_FILL) を付けない。タスク一覧を開いただけでも
+            // onPause は来るため、小窓にならない離脱で付けると戻った時に
+            // 再生画面だけ/位置ずれが残る (2026-12-22 実機: タスクを並べて戻すと発生)。
+            // 小窓表示は onUserLeaveHint と onPictureInPictureModeChanged(true) で付ける
         }
         CookieManager.getInstance().flush()
         Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
