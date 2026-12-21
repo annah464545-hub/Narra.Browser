@@ -1566,7 +1566,7 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ ダイアログ
     private fun showTabsDialog() {
-        val grid = android.widget.GridLayout(this).apply { columnCount = 2; setPadding(24,24,24,24) }
+        val grid = android.widget.GridLayout(this).apply { columnCount = 2; setPadding(24,24,24,24); layoutParams = android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT) }
         val scroll = android.widget.ScrollView(this).apply { addView(grid) }
         lateinit var d: AlertDialog
         tabs.forEachIndexed { i, t ->
@@ -1579,7 +1579,7 @@ class MainActivity : ComponentActivity() {
             try { val wv=t.webView; if (wv!=null && wv.width>0) { val bmp=android.graphics.Bitmap.createBitmap(wv.width, wv.height, android.graphics.Bitmap.Config.ARGB_8888); wv.draw(android.graphics.Canvas(bmp)); img.setImageBitmap(bmp) } } catch (_: Exception) {}
             card.addView(img)
             card.setOnClickListener { d.dismiss(); selectTab(i) }
-            grid.addView(card)
+            card.layoutParams = android.widget.GridLayout.LayoutParams().apply { width = 0; columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f) }; grid.addView(card)
         }
         d = AlertDialog.Builder(this).setTitle("タブ").setView(scroll)
             .setPositiveButton("新しいタブ") { _, _ -> openNewTab(Prefs.homepage) }
