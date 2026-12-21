@@ -1092,7 +1092,7 @@ class MainActivity : ComponentActivity() {
                         // 解除も送り直す (v1.8.81)
                         wv?.evaluateJavascript(PIP_UNFILL_JS, null)
                         wv?.evaluateJavascript(
-                            "window.dispatchEvent(new Event('resize'))", null)
+                            "window.dispatchEvent(new Event('resize'));var v=document.querySelector('video');if(v)v.scrollIntoView()", null)
                     }
                 }, delay)
             }
