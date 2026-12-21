@@ -1061,6 +1061,7 @@ class MainActivity : ComponentActivity() {
         tabs.forEach { it.webView?.evaluateJavascript(
             if (isInPictureInPictureMode && (it.url ?: "").contains("youtube")) PIP_FILL_JS else PIP_UNFILL_JS, null) }
         if (!isInPictureInPictureMode) {
+            currentTab()?.webView?.setInitialScale(0); currentTab()?.webView?.requestLayout()
             // 戻った直後は WebView の寸法がまだ小窓のままのことがあり、その時点で
             // resize を送っても YouTube は小さい寸法で組み直してしまう。
             // 寸法が戻ってから効くよう、少し待って2回送る
