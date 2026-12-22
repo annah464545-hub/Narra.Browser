@@ -1759,6 +1759,11 @@ class MainActivity : ComponentActivity() {
             })
         }
         items.add("ブックマーク" to { showBookmarks() })
+        val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
+        items.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
+            getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", !aaTest).apply()
+            toast(if (!aaTest) "テストモード ON（停車扱い）" else "テストモード OFF")
+        })
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
         items.add("ダウンロード" to {
