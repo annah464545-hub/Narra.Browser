@@ -48,5 +48,14 @@
         <activity android:name=".UserScriptsActivity" android:exported="false" />
         <receiver android:name=".MediaActionReceiver" android:exported="false" />
         <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- Android Auto: メディアアプリとして車載画面に出す入口。
+             これが無いとテストモードのON/OFFだけでは車側に何も出ない -->
+        <meta-data android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <service android:name=".AutoMediaBrowserService" android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
