@@ -521,10 +521,28 @@ class MainActivity : ComponentActivity() {
     private var mediaArtist = ""
     private var notifAsked = false
 
-    inner class MediaBridge {
+    // 再生状態を受け持つページ。複数のタブが同時に報告すると、車載画面と通知の
+    // 「再生/一時停止」が1秒ごとに入れ替わるので、受け付けるページを1つに絞る
+    private var mediaSource: WebView? = null
+    private var mediaSourceAt = 0L
+
+    private fun liveMediaSource(): WebView? =
+        mediaSource?.takeIf { s -> s === spWebView || tabs.any { it.webView === s } }
+
+    private fun acceptMediaReport(from: WebView, playing: Boolean): Boolean {
+        val src = liveMediaSource()
+        val now = android.os.SystemClock.elapsedRealtime()
+        // 別のページは、今のページが無い・5秒以上報告が無い・止まっていて別ページが再生を始めた、の時だけ引き継ぐ
+        if (src != null && src !== from && now - mediaSourceAt < 5000 && (mediaPlaying || !playing)) return false
+        mediaSource = from
+        mediaSourceAt = now
+        return true
+    }
+
+    inner class MediaBridge(private val owner: WebView) {
         @android.webkit.JavascriptInterface
         fun state(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
-            runOnUiThread { updateMediaControls(playing, title, artist, positionMs, durationMs) }
+            runOnUiThread { if (acceptMediaReport(owner, playing)) updateMediaControls(playing, title, artist, positionMs, durationMs) }
         }
     }
 
@@ -703,7 +721,7 @@ class MainActivity : ComponentActivity() {
             resumeScheduled = false
             if (!wantPlaying || userPaused || mediaPlaying) return@postDelayed
             resumeTries++
-            val wv = currentTab()?.webView ?: return@postDelayed
+            val wv = liveMediaSource() ?: currentTab()?.webView ?: return@postDelayed
             // Spotify は公式の再生ボタン経由が確実。無ければメディア要素を直接再生する
             wv.evaluateJavascript(
                 "(function(){var b=document.querySelector('[data-testid=\"control-button-playpause\"]');" +
@@ -727,18 +745,18 @@ class MainActivity : ComponentActivity() {
         }
         // Spotify 専用画面が出ている時は、その裏のページが再生の本体。
         // 現在のタブだけを見ると、専用画面のタブとずれた時に曲送りが届かない
-        val wv = spWebView ?: currentTab()?.webView ?: return
+        val wv = liveMediaSource() ?: spWebView ?: currentTab()?.webView ?: return
         if (action == "next" || action == "prev") {
             // 専用画面の曲送りボタンと同じ経路(__narraSp.cmd)を使う。
             // 無ければ従来のボタン探索に落とす
             wv.evaluateJavascript(
-                "if(window.__narraSp){window.__narraSp.cmd('" + action + "',null)}" +
+                "if(window.__narraSp){window.__narraSp.cmd('" + action + "',null)}else{" +
                 (if (action == "next") MEDIA_NEXT_JS else MEDIA_PREV_JS) + "}", null)
             return
         }
         val js = when {
-            action == "play" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
-            action == "pause" -> "(function(){window.__narraKeep=0;var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
+            action == "play" -> "(function(){var b=document.querySelector('[data-testid=\"control-button-playpause\"]');if(b){if(/play|再生/i.test(b.getAttribute('aria-label')||''))b.click();return}var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
+            action == "pause" -> "(function(){window.__narraKeep=0;var b=document.querySelector('[data-testid=\"control-button-playpause\"]');if(b){if(/pause|一時停止/i.test(b.getAttribute('aria-label')||''))b.click();return}var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
             action.startsWith("seek:") -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.currentTime=" + action.removePrefix("seek:") + ";})()"
             action == "next" -> MEDIA_NEXT_JS
             action == "prev" -> MEDIA_PREV_JS
@@ -1141,7 +1159,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
-        wv.addJavascriptInterface(MediaBridge(), "NarraMedia")
+        wv.addJavascriptInterface(MediaBridge(wv), "NarraMedia")
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
         wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com" || YoutubeAds.isYoutubeHost(t.pageHost ?: "")) { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) { if (Prefs.skipDeviceMute) SkipMute.on(this, ms) } else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")

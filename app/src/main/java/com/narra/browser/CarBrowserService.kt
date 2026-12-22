@@ -296,10 +296,13 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     }
 
     private fun startUrl(): String {
+        // テストモードでは、すぐ確認できるように内蔵テストページから始める
+        if (testMode()) return TEST_PAGE
         val s = Prefs.loadSession()
-        return CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }
+        val url = CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }
             ?: s?.first?.getOrNull(s.second)?.takeIf { it.startsWith("http") }
-            ?: Prefs.homepage
+        // Spotify は2か所で同時に開くと再生を奪い合うので、自動では開かない
+        return url?.takeIf { FilterEngine.hostOf(it.lowercase()) != "open.spotify.com" } ?: Prefs.homepage
     }
 
     @SuppressLint("SetJavaScriptEnabled")
