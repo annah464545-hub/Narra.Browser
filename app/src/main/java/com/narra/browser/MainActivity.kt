@@ -832,7 +832,7 @@ class MainActivity : ComponentActivity() {
         urlBox.textSize = 14f
         urlBox.setSingleLine(true)
         urlBox.setSelectAllOnFocus(true)
-        urlBox.setPadding(dp(16), dp(2), dp(48), dp(2)); urlBox.includeFontPadding=false
+        urlBox.setPadding(dp(16), 0, dp(48), 0); urlBox.includeFontPadding=false; urlBox.gravity = Gravity.CENTER_VERTICAL or Gravity.START
         urlBox.imeOptions = EditorInfo.IME_ACTION_GO
         urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         urlBox.setOnEditorActionListener { v, actionId, _ ->
@@ -845,12 +845,12 @@ class MainActivity : ComponentActivity() {
         }
         val urlFrame = FrameLayout(this)
         urlFrame.background = roundedBg(Ui.FIELD, 20)
-        urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
-        starBtn.textSize = 28f; starBtn.includeFontPadding = false
+        starBtn.textSize = 28f; starBtn.includeFontPadding = false; starBtn.setPadding(0, 0, 0, 0); starBtn.gravity = Gravity.CENTER
         starBtn.contentDescription = "ブックマーク"
         urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
-        top.addView(urlFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(urlFrame, LinearLayout.LayoutParams(0, dp(48), 1f))
         reloadBtn = ReloadIconView(this)
         reloadBtn.setOnClickListener {
             val t = currentTab()
@@ -885,7 +885,7 @@ class MainActivity : ComponentActivity() {
         val menuBtn = flatButton("☰") { showMenu() }
         backBtn.textSize = 22f; homeBtn.textSize = 28f; menuBtn.textSize = 28f
         for (b in listOf(backBtn, homeBtn, menuBtn)) b.includeFontPadding = false
-        fwdBtn.translationY = dp(4).toFloat(); tabsBtn.translationY = dp(4).toFloat()
+        fwdBtn.translationY = dp(6).toFloat(); tabsBtn.translationY = dp(6).toFloat()
         for (b in listOf<View>(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
