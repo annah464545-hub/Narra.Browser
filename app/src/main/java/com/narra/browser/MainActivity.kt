@@ -4054,12 +4054,12 @@ private const val MEDIA_REPORT_JS =
 
 private const val MEDIA_NEXT_JS =
     "(function(){var s=['[data-testid=\"control-button-skip-forward\"]','.ytp-next-button'," +
-    "'[aria-label*=\"次へ\"]','[aria-label*=\"次の\"]','[aria-label*=\"Next\" i]','[title*=\"Next\" i]'];" +
+    "'[aria-label*=\"次\" i]','button[data-testid*=\"skip-forward\"]','[aria-label*=\"次の\"]','[aria-label*=\"Next\" i]','[title*=\"Next\" i]'];" +
     "for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);if(e){e.click();return}}})()"
 
 private const val MEDIA_PREV_JS =
     "(function(){var s=['[data-testid=\"control-button-skip-back\"]','.ytp-prev-button'," +
-    "'[aria-label*=\"前へ\"]','[aria-label*=\"前の\"]','[aria-label*=\"Previous\" i]','[title*=\"Previous\" i]'];" +
+    "'[aria-label*=\"前\" i]','button[data-testid*=\"skip-back\"]','[aria-label*=\"前の\"]','[aria-label*=\"Previous\" i]','[title*=\"Previous\" i]'];" +
     "for(var i=0;i<s.length;i++){var e=document.querySelector(s[i]);if(e){e.click();return}}})()"
 
 
