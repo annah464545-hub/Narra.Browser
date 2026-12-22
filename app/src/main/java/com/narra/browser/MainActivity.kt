@@ -661,7 +661,9 @@ class MainActivity : ComponentActivity() {
 
         val session = Prefs.loadSession()
         if (session != null) {
-            for (u in session.first) tabs.add(BrowserTab(nextId++, u))
+            session.first.forEachIndexed { i, u ->
+                tabs.add(BrowserTab(nextId++, u).apply { desktop = session.third.getOrElse(i) { false } })
+            }
             selectTab(session.second.coerceIn(0, tabs.size - 1))
         }
         handleIntent(intent)
@@ -716,7 +718,7 @@ class MainActivity : ComponentActivity() {
             } else false
         }
         top.addView(urlBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        reloadBtn = flatButton("更新") {
+        reloadBtn = flatButton("↻") {
             val t = currentTab()
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
@@ -737,11 +739,11 @@ class MainActivity : ComponentActivity() {
         val bottom = LinearLayout(this)
         bottomBar = bottom
         bottom.orientation = LinearLayout.HORIZONTAL
-        backBtn = flatButton("戻る") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
-        fwdBtn = flatButton("進む") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }
-        val homeBtn = flatButton("ホーム") { loadUrl(Prefs.homepage) }
-        tabsBtn = flatButton("タブ 1") { showTabsDialog() }
-        val menuBtn = flatButton("メニュー") { showMenu() }
+        backBtn = flatButton("◀") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
+        fwdBtn = flatButton("あ") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
+        val homeBtn = flatButton("⌂") { loadUrl(Prefs.homepage) }
+        tabsBtn = flatButton("▦ 1") { showTabsDialog() }
+        val menuBtn = flatButton("☰") { showMenu() }
         for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -832,11 +834,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateBar() {
-        tabsBtn.text = "タブ ${tabs.size}"
+        tabsBtn.text = "▦ ${tabs.size}"
         val t = currentTab() ?: return
         val wv = t.webView
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
-        reloadBtn.text = if (t.progress < 100) "停止" else "更新"
+        reloadBtn.text = if (t.progress < 100) "✕" else "↻"
         progressBar.progress = t.progress
         progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
         backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
@@ -1191,7 +1193,20 @@ class MainActivity : ComponentActivity() {
             // 小窓表示は実際に小窓へ入った時 (onPictureInPictureModeChanged(true)) だけ付ける
         }
         CookieManager.getInstance().flush()
-        Prefs.saveSession(tabs.map { it.webView?.url ?: it.url }.filter { it != "about:blank" }.ifEmpty { listOf(Prefs.homepage) }, cur.coerceAtLeast(0))
+        persistSession()
+    }
+
+    private fun persistSession() {
+        val kept = tabs.filter { (it.webView?.url ?: it.url) != "about:blank" }
+        if (kept.isEmpty()) {
+            Prefs.saveSession(listOf(Prefs.homepage), 0, listOf(false))
+        } else {
+            Prefs.saveSession(
+                kept.map { it.webView?.url ?: it.url },
+                kept.indexOf(currentTab()).coerceAtLeast(0),
+                kept.map { it.desktop }
+            )
+        }
     }
 
     override fun onDestroy() {
@@ -1575,7 +1590,7 @@ class MainActivity : ComponentActivity() {
             head.addView(android.widget.TextView(this).apply { text = (if (i==cur) "● " else "") + t.title.ifEmpty { t.url }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
             head.addView(android.widget.TextView(this).apply { text = "×"; textSize = 22f; setPadding(24,0,8,0); setOnClickListener { d.dismiss(); closeTab(i) } })
             card.addView(head)
-            val img = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(420, 560); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+            val img = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 560); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
             try { val wv=t.webView; if (wv!=null && wv.width>0) { val bmp=android.graphics.Bitmap.createBitmap(wv.width, wv.height, android.graphics.Bitmap.Config.ARGB_8888); wv.draw(android.graphics.Canvas(bmp)); img.setImageBitmap(bmp) } } catch (_: Exception) {}
             card.addView(img)
             card.setOnClickListener { d.dismiss(); selectTab(i) }
@@ -1609,6 +1624,7 @@ class MainActivity : ComponentActivity() {
         })
         items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
             t.desktop = !t.desktop
+            persistSession()
             applyUa(t)
             t.webView?.let { installScripts(t, it); it.reload() }
         })

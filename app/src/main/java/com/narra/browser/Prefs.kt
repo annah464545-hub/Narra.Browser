@@ -150,18 +150,22 @@ object Prefs {
     fun clearHistory() { sp.edit().remove("history").apply() }
 
     // ---- タブの復元 ----
-    fun saveSession(urls: List<String>, cur: Int) {
+    fun saveSession(urls: List<String>, cur: Int, desktops: List<Boolean> = emptyList()) {
         val o = JSONObject().put("cur", cur).put("urls", JSONArray(urls))
+            .put("desktops", JSONArray(desktops))
         sp.edit().putString("session", o.toString()).apply()
     }
 
-    fun loadSession(): Pair<List<String>, Int>? {
+    fun loadSession(): Triple<List<String>, Int, List<Boolean>>? {
         return try {
             val o = JSONObject(sp.getString("session", "") ?: return null)
             val a = o.getJSONArray("urls")
             val l = ArrayList<String>()
             for (i in 0 until a.length()) l.add(a.getString(i))
-            if (l.isEmpty()) null else Pair(l, o.optInt("cur", 0))
+            val d = o.optJSONArray("desktops")
+            val dl = ArrayList<Boolean>()
+            for (i in 0 until l.size) dl.add(d?.optBoolean(i, false) ?: false)
+            if (l.isEmpty()) null else Triple(l, o.optInt("cur", 0), dl)
         } catch (_: Exception) { null }
     }
 }
