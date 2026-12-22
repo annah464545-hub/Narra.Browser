@@ -76,7 +76,7 @@ class ShareIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "共有" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.38f
+        val size = minOf(width, height).toFloat() * 0.50f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         val lx = ox + size * 0.24f; val ly = oy + size * 0.38f
         val rx = ox + size * 0.76f; val ty = oy + size * 0.20f; val by = oy + size * 0.80f
@@ -143,7 +143,7 @@ class TabCountView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "タブ" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.36f
+        val size = minOf(width, height).toFloat() * 0.50f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.09f
         canvas.drawRoundRect(RectF(ox, oy, ox + size, oy + size), size * 0.16f, size * 0.16f, paint)
@@ -812,7 +812,7 @@ class MainActivity : ComponentActivity() {
         urlFrame.background = roundedBg(Ui.FIELD, 20)
         urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
-        starBtn.textSize = 26f
+        starBtn.textSize = 26f; starBtn.setPadding(0,0,0,0); starBtn.gravity = Gravity.CENTER
         starBtn.contentDescription = "ブックマーク"
         urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         top.addView(urlFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -821,7 +821,7 @@ class MainActivity : ComponentActivity() {
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
-        reloadBtn.textSize = 22f; reloadBtn.setPadding(0,0,0,0)
+        reloadBtn.textSize = 26f; reloadBtn.setPadding(0,0,0,0)
         top.addView(reloadBtn, LinearLayout.LayoutParams(dp(52), dp(52)))
         val shareBtn = ShareIconView(this)
         shareBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
