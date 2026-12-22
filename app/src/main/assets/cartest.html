@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android Auto 動画テスト</title>
+<style>body{margin:0;padding:8px;background:#111;color:#fff;font-family:sans-serif}
+video{width:100%;max-height:60vh;background:#000}
+button,input{font-size:20px;padding:10px;margin:6px 4px 6px 0}
+li{padding:14px 0;border-bottom:1px solid #444}</style></head><body>
+<video id="v" src="cartest.mp4" controls autoplay loop playsinline></video>
+<div><button onclick="this.textContent='タップ確認: '+(++window.n)+' 回'">タップ確認</button>
+<input placeholder="文字入力の確認欄"></div>
+<p id="s">再生時間: -</p>
+<p>下はスクロール確認用です。</p><ol id="l"></ol>
+<script>window.n=0;var v=document.getElementById('v');
+v.ontimeupdate=function(){document.getElementById('s').textContent='再生時間: '+v.currentTime.toFixed(1)+' 秒 / '+v.videoWidth+'x'+v.videoHeight};
+for(var i=1;i<=30;i++){var li=document.createElement('li');li.textContent='項目 '+i;document.getElementById('l').appendChild(li)}</script>
+</body></html>

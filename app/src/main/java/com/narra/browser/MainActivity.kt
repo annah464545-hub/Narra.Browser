@@ -808,6 +808,19 @@ class MainActivity : ComponentActivity() {
         }
         handleIntent(intent)
         if (tabs.isEmpty()) openNewTab(Prefs.homepage)
+        askCarSpeedPermissionOnce()
+    }
+
+    /** Android Auto の停車判定に使う車速の許可。一度だけ聞く(Android Auto が無い端末では、何も表示されない) */
+    private fun askCarSpeedPermissionOnce() {
+        try {
+            val perm = "com.google.android.gms.permission.CAR_SPEED"
+            if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val sp = getSharedPreferences("narra", MODE_PRIVATE)
+            if (sp.getBoolean("car_speed_asked", false)) return
+            sp.edit().putBoolean("car_speed_asked", true).apply()
+            requestPermissions(arrayOf(perm), 9104)
+        } catch (_: Exception) { }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -993,6 +1006,7 @@ class MainActivity : ComponentActivity() {
         tabsBtn.count = tabs.size
         val t = currentTab() ?: return
         val wv = t.webView
+        CarBrowserBridge.phoneUrl = t.url
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
         reloadBtn.stopping = t.progress < 100
         progressBar.progress = t.progress
@@ -1775,8 +1789,17 @@ class MainActivity : ComponentActivity() {
         items.add("ブックマーク" to { showBookmarks() })
         val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
         items.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
-            getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", !aaTest).apply()
-            toast(if (!aaTest) "テストモード ON（停車扱い）" else "テストモード OFF")
+            fun save(on: Boolean) {
+                getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", on).apply()
+                toast(if (on) "テストモード ON（停車扱い）" else "テストモード OFF")
+            }
+            if (aaTest) save(false)
+            else AlertDialog.Builder(this)
+                .setTitle("Android Auto テストモード")
+                .setMessage("車速と停車の確認を省略して、車載画面にブラウザを表示します。\n\nパソコン上のDHUや、停車中の動作確認だけに使ってください。運転中は絶対に使用しないでください。確認が終わったらオフに戻してください。")
+                .setPositiveButton("オンにする") { _, _ -> save(true) }
+                .setNegativeButton("キャンセル", null)
+                .show()
         })
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
@@ -4042,6 +4065,9 @@ private const val MEDIA_ACTION = "com.narra.browser.MEDIA_ACTION"
 // updateMediaControls が題名・再生状態をここにも流す
 @Volatile private var autoMediaSession: android.media.session.MediaSession? = null
 
+/** 車載画面で音が出始めた時に、スマホ側の再生を止める */
+internal fun pausePhoneMedia() { mediaActionHandler?.invoke("pause") }
+
 class MediaActionReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: android.content.Context, intent: Intent) {
         val action = intent.getStringExtra("action") ?: return
@@ -4091,9 +4117,7 @@ class PlaybackService : android.app.Service() {
 // ---- Android Auto (メディア) ----
 // 車載画面に Narra Browser をメディアアプリとして出す入口。
 // 車側のメディア一覧では今再生中の音声の題名表示と再生/一時停止/曲送りを受け持つ。
-// ブラウザ画面そのものは停車中アプリ宣言(CAR_LAUNCHER、AndroidManifest)で出す。
-// テストモード(停車扱い)は車側の停車判定を変えられないので、
-// ここでは一覧の表示にだけ反映し、映像投影の可否は車側の仕様に従う。
+// 車載画面へのブラウザ表示(停車中のみ・テストモード対応)は CarBrowserService が受け持つ。
 class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
     private var session: android.media.session.MediaSession? = null
 
@@ -4143,7 +4167,7 @@ class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
             .setMediaId("current")
             .setTitle("現在の再生")
             .setSubtitle(
-                if (testMode) "テストモード ON（停車扱い・表示のみ）"
+                if (testMode) "テストモード ON（停車扱い）"
                 else "スマホ側で再生中の音声を操作します"
             )
             .build()

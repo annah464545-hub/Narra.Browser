@@ -1,0 +1,619 @@
+package com.narra.browser
+
+import android.annotation.SuppressLint
+import android.app.Presentation
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.car.app.AppManager
+import androidx.car.app.CarAppService
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.Session
+import androidx.car.app.SessionInfo
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.hardware.CarHardwareManager
+import androidx.car.app.hardware.common.CarValue
+import androidx.car.app.hardware.common.OnCarDataAvailableListener
+import androidx.car.app.hardware.info.Speed
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.validation.HostValidator
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+
+/** スマホ側のブラウザと車載画面の受け渡し(同じプロセス内) */
+object CarBrowserBridge {
+    /** スマホで表示中のタブのURL */
+    @Volatile var phoneUrl: String? = null
+}
+
+private const val TAG = "NarraCar"
+private const val TEST_PAGE = "file:///android_asset/cartest.html"
+private const val STOP_MPS = 0.5f
+private const val PARK_HOLD_MS = 30_000L
+private const val SPEED_STALE_MS = 5_000L
+
+/**
+ * Android Auto の車載画面に、停車中だけブラウザを表示する(Narra.TV for Android の車載映像と同じ方式)。
+ * Car App Library の描画面を VirtualDisplay にして、その上の Presentation に WebView を置く。
+ *
+ *  - 通常: 車速が取得でき、停車が30秒続いたときだけ表示
+ *  - テストモード: 車速の確認を省略(DHUなど用)。ただし車側が走行中の速度を返したときは表示しない
+ */
+class CarBrowserService : CarAppService() {
+    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+    override fun onCreateSession(): Session = BrowserSession()
+    override fun onCreateSession(sessionInfo: SessionInfo): Session = BrowserSession()
+
+    private class BrowserSession : Session() {
+        override fun onCreateScreen(intent: Intent): Screen = CarBrowserScreen(carContext)
+    }
+}
+
+private fun carIcon(ctx: CarContext, res: Int): CarIcon =
+    CarIcon.Builder(IconCompat.createWithResource(ctx, res)).build()
+
+private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var surfaceContainer: SurfaceContainer? = null
+    private var display: VirtualDisplay? = null
+    private var presentation: Presentation? = null
+    private var displaySize = Triple(0, 0, 0)
+    private var root: FrameLayout? = null
+    private var web: WebView? = null
+    private var cover: View? = null
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var stableArea: Rect? = null
+
+    private var speedMps: Float? = null
+    private var lastSpeedAt = 0L
+    private var stillSince = 0L
+    private var speedRegistered = false
+
+    private var allowed = false
+    private var message = ""
+    private var playing = false
+    private var desktop = false
+
+    @Volatile private var pageHost: String? = null
+
+    private val speedListener = OnCarDataAvailableListener<Speed> { onSpeed(it) }
+    private val tick = object : Runnable {
+        override fun run() {
+            runCatching { evaluate() }.onFailure { Log.e(TAG, "状態の確認に失敗", it) }
+            pollPlaying()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    init {
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            // メニュー画面を開いても映像は続けたいので、止めるのは画面が破棄されるときだけ
+            override fun onCreate(owner: LifecycleOwner) { handler.post(tick) }
+            override fun onStart(owner: LifecycleOwner) { setupSpeed() }
+            override fun onDestroy(owner: LifecycleOwner) {
+                handler.removeCallbacksAndMessages(null)
+                if (speedRegistered) runCatching {
+                    carContext.getCarService(CarHardwareManager::class.java).carInfo.removeSpeedListener(speedListener)
+                }
+                releaseDisplay()
+                web?.destroy()
+                web = null
+            }
+        })
+    }
+
+    // ---------------- 車速と停車判定 ----------------
+    private fun setupSpeed() {
+        if (speedRegistered) return
+        val perm = "com.google.android.gms.permission.CAR_SPEED"
+        if (ContextCompat.checkSelfPermission(carContext, perm) != PackageManager.PERMISSION_GRANTED) return
+        runCatching {
+            carContext.getCarService(CarHardwareManager::class.java).carInfo
+                .addSpeedListener(ContextCompat.getMainExecutor(carContext), speedListener)
+            speedRegistered = true
+        }.onFailure { Log.w(TAG, "車速を使えません: $it") }
+    }
+
+    private fun onSpeed(s: Speed) {
+        val v = s.rawSpeedMetersPerSecond
+        val mps = v.value
+        val now = SystemClock.elapsedRealtime()
+        if (v.status == CarValue.STATUS_SUCCESS && mps != null) {
+            speedMps = Math.abs(mps)
+            lastSpeedAt = now
+            if (Math.abs(mps) < STOP_MPS) {
+                if (stillSince == 0L) stillSince = now
+            } else stillSince = 0L
+        } else {
+            speedMps = null
+            stillSince = 0L
+        }
+        evaluate()
+    }
+
+    private fun testMode(): Boolean =
+        carContext.getSharedPreferences("narra", Context.MODE_PRIVATE).getBoolean("android_auto_test", false)
+
+    /** 表示してはいけない理由。null なら表示してよい(文面は固定にする) */
+    private fun blockReason(): String? {
+        val now = SystemClock.elapsedRealtime()
+        val mps = speedMps
+        if (mps != null && mps >= STOP_MPS) return "走行中のため画面を表示しません"
+        if (testMode()) return null
+        if (!speedRegistered) return "車速の許可がありません。\nスマホの 設定 → アプリ → Narra Browser → 権限 で許可してください。\n(DHUでの確認は、スマホのメニューからテストモードをオン)"
+        if (mps == null || now - lastSpeedAt > SPEED_STALE_MS) return "車速を確認できないため、表示しません。\n(DHUでの確認は、スマホのメニューからテストモードをオン)"
+        if (stillSince == 0L || now - stillSince < PARK_HOLD_MS) return "停車を確認中です。\n停止から30秒たつと表示します"
+        return null
+    }
+
+    private fun evaluate() {
+        setupSpeed()
+        val reason = blockReason()
+        val ok = reason == null
+        cover?.visibility = if (ok) View.GONE else View.VISIBLE
+        if (ok) ensureDisplay()
+        if (ok != allowed || (reason ?: "") != message) {
+            allowed = ok
+            message = reason ?: ""
+            invalidate()
+        }
+    }
+
+    // ---------------- 描画面と WebView ----------------
+    override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
+        this.surfaceContainer = surfaceContainer
+        runCatching { ensureDisplay() }.onFailure { Log.e(TAG, "車載画面を作れません", it) }
+        evaluate()
+    }
+
+    override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+        // 映像の出力先だけ外す(ページと音声は残す)
+        this.surfaceContainer = null
+        runCatching { display?.surface = null }
+    }
+
+    override fun onStableAreaChanged(stableArea: Rect) {
+        this.stableArea = Rect(stableArea)
+        applyInsets()
+    }
+
+    /** 車側のボタンに隠れない範囲にページを置く */
+    private fun applyInsets() {
+        val r = root ?: return
+        val a = stableArea ?: return
+        val (w, h, _) = displaySize
+        if (a.width() > 0 && a.height() > 0) {
+            r.setPadding(a.left, a.top, (w - a.right).coerceAtLeast(0), (h - a.bottom).coerceAtLeast(0))
+        }
+    }
+
+    private fun ensureDisplay() {
+        val c = surfaceContainer ?: return
+        val surf = c.surface ?: return
+        if (!surf.isValid || c.width <= 0 || c.height <= 0 || c.dpi <= 0) return
+        // 停車を確認できるまでは、ページを読み込まない
+        if (web == null && blockReason() != null) return
+        val size = Triple(c.width, c.height, c.dpi)
+        val d = display
+        if (d != null && size == displaySize) {
+            if (d.display.isValid) {
+                if (d.surface !== surf) d.surface = surf
+                return
+            }
+        }
+        releaseDisplay()
+        val dm = carContext.getSystemService(DisplayManager::class.java) ?: return
+        val vd = dm.createVirtualDisplay(
+            "Narra Browser Android Auto", c.width, c.height, c.dpi, surf,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+        ) ?: return
+        try {
+            val p = Presentation(carContext, vd.display)
+            p.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+            val firstTime = web == null
+            val wv = web ?: createWeb(p.context)
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            val frame = FrameLayout(p.context)
+            frame.setBackgroundColor(Color.BLACK)
+            frame.addView(wv, match())
+            val black = View(p.context)
+            black.setBackgroundColor(Color.BLACK)
+            black.visibility = View.GONE
+            val outer = FrameLayout(p.context)
+            outer.addView(frame, match())
+            outer.addView(black, match())
+            p.setContentView(outer)
+            p.show()
+            display = vd
+            presentation = p
+            displaySize = size
+            root = frame
+            cover = black
+            web = wv
+            applyInsets()
+            if (firstTime) load(startUrl())
+        } catch (e: Exception) {
+            vd.release()
+            throw e
+        }
+    }
+
+    private fun match() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+    private fun releaseDisplay() {
+        hideFull()
+        (web?.parent as? ViewGroup)?.removeView(web)
+        runCatching { presentation?.dismiss() }
+        runCatching { display?.release() }
+        presentation = null
+        display = null
+        root = null
+        cover = null
+        displaySize = Triple(0, 0, 0)
+    }
+
+    private fun startUrl(): String {
+        val s = Prefs.loadSession()
+        return CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }
+            ?: s?.first?.getOrNull(s.second)?.takeIf { it.startsWith("http") }
+            ?: Prefs.homepage
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWeb(context: Context): WebView {
+        // 画面が隠れても音声が止まらないようにする
+        val wv = object : WebView(context) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(View.VISIBLE)
+            }
+        }
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        applyUa(wv)
+        wv.setBackgroundColor(Color.BLACK)
+        wv.keepScreenOn = true
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv,
+                    "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.addEventListener('visibilitychange',e=>e.stopImmediatePropagation(),true);",
+                    setOf("*")
+                )
+            }
+            if (Prefs.youtubeMode != 0) runCatching {
+                // 車載には内蔵プレイヤーが無いので、切り替えを伴う方式は「軽め+AdGuard方式」にする
+                val mode = if (Prefs.youtubeMode in 4..7) 8 else Prefs.youtubeMode
+                WebViewCompat.addDocumentStartJavaScript(wv, YoutubeAds.js(mode, YoutubeRules.json), YoutubeAds.ORIGINS)
+                WebViewCompat.addDocumentStartJavaScript(wv, YoutubeSkip.JS, YoutubeAds.ORIGINS)
+            }
+        }
+        wv.webViewClient = CarWebClient()
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val ok = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+                if (ok.isNotEmpty() && request.origin?.scheme == "https") request.grant(ok.toTypedArray()) else request.deny()
+            }
+
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                val r = root
+                if (r == null || fullView != null) { callback.onCustomViewHidden(); return }
+                fullView = view
+                fullCallback = callback
+                r.addView(view, match())
+            }
+
+            override fun onHideCustomView() { hideFull() }
+        }
+        return wv
+    }
+
+    private fun hideFull() {
+        val v = fullView ?: return
+        fullView = null
+        (v.parent as? ViewGroup)?.removeView(v)
+        fullCallback?.onCustomViewHidden()
+        fullCallback = null
+    }
+
+    private fun applyUa(wv: WebView) {
+        val def = WebSettings.getDefaultUserAgent(carContext)
+        val version = Regex("Chrome/([0-9.]+)").find(def)?.groupValues?.get(1) ?: "131.0.0.0"
+        wv.settings.userAgentString =
+            if (desktop) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$version Safari/537.36"
+            else def.replace("; wv", "").replace(" Version/4.0", "")
+    }
+
+    private inner class CarWebClient : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val scheme = request.url.scheme
+            if (!Prefs.adBlock || request.isForMainFrame || (scheme != "http" && scheme != "https")) return null
+            val host = pageHost
+            if (Prefs.isSiteAllowed(host)) return null
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return null
+            val path = (request.url.path ?: "").lowercase()
+            val type = when {
+                path.endsWith(".js") -> FilterEngine.T_SCRIPT
+                path.endsWith(".css") -> FilterEngine.T_STYLE
+                (request.requestHeaders["Accept"] ?: "").startsWith("image/") -> FilterEngine.T_IMAGE
+                else -> FilterEngine.T_SCRIPT or FilterEngine.T_XHR or FilterEngine.T_OTHER
+            }
+            return if (AdBlocker.shouldBlock(request.url.toString(), host, type))
+                WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            else null
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val scheme = request.url.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return true
+            if (!request.isForMainFrame) return false
+            val s = request.url.toString()
+            val out = if (Prefs.trackingRemoval) Tracking.clean(s) else s
+            if (out != s) { view.loadUrl(out); return true }
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            if (url != null) pageHost = FilterEngine.hostOf(url.lowercase())
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            val host = pageHost ?: return
+            if (!Prefs.adBlock || Prefs.isSiteAllowed(host)) return
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return
+            AdBlocker.cosmeticJs(host)?.let { view.evaluateJavascript(it, null) }
+        }
+    }
+
+    // ---------------- タッチ操作 ----------------
+    override fun onClick(x: Float, y: Float) {
+        if (!allowed) return
+        val target = presentation?.window?.decorView ?: return
+        val now = SystemClock.uptimeMillis()
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to now, MotionEvent.ACTION_UP to now + 50)) {
+            val e = MotionEvent.obtain(now, time, action, x, y, 0)
+            e.source = InputDevice.SOURCE_TOUCHSCREEN
+            target.dispatchTouchEvent(e)
+            e.recycle()
+        }
+    }
+
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        scrollPage(distanceX, distanceY)
+    }
+
+    override fun onFling(velocityX: Float, velocityY: Float) {
+        scrollPage(-velocityX * 0.2f, -velocityY * 0.2f)
+    }
+
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (allowed && scaleFactor > 0f) web?.zoomBy(scaleFactor.coerceIn(0.5f, 2f))
+    }
+
+    /** 画面中央にあるスクロール可能な部分(無ければページ全体)を動かす。引数は車載画面のピクセル */
+    @Suppress("DEPRECATION")
+    fun scrollPage(dx: Float, dy: Float) {
+        if (!allowed) return
+        val wv = web ?: return
+        val scale = wv.scale.takeIf { it > 0f } ?: 1f
+        wv.evaluateJavascript(
+            "(function(x,y){var e=document.elementFromPoint(innerWidth/2,innerHeight/2);" +
+                "while(e&&e!==document.body&&e!==document.documentElement){var s=getComputedStyle(e);" +
+                "if((e.scrollHeight>e.clientHeight+2&&/auto|scroll/.test(s.overflowY))||(e.scrollWidth>e.clientWidth+2&&/auto|scroll/.test(s.overflowX))){e.scrollBy(x,y);return}" +
+                "e=e.parentElement}window.scrollBy(x,y)})(${dx / scale},${dy / scale})", null
+        )
+    }
+
+    // ---------------- メニューから使う操作 ----------------
+    fun load(url: String) {
+        hideFull()
+        val wv = web ?: return
+        pageHost = FilterEngine.hostOf(url.lowercase())
+        wv.loadUrl(url)
+    }
+
+    fun openInput(input: String) {
+        val t = input.trim()
+        if (t.isEmpty()) return
+        load(
+            when {
+                t.startsWith("http://") || t.startsWith("https://") -> t
+                !t.contains(' ') && t.contains('.') && !t.endsWith(".") -> "https://$t"
+                else -> Prefs.searchUrl(t)
+            }
+        )
+    }
+
+    /** ページで選んでいる入力欄に文字を入れて、Enter を送る */
+    fun typeText(text: String) {
+        web?.evaluateJavascript(
+            "(function(t){var e=document.activeElement;if(!e)return;" +
+                "if(e.tagName==='INPUT'||e.tagName==='TEXTAREA'){var p=e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype;" +
+                "Object.getOwnPropertyDescriptor(p,'value').set.call(e,t)}else if(e.isContentEditable){e.textContent=t}else return;" +
+                "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));" +
+                "var o={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true};" +
+                "if(e.dispatchEvent(new KeyboardEvent('keydown',o))&&e.form){e.form.requestSubmit?e.form.requestSubmit():e.form.submit()}" +
+                "e.dispatchEvent(new KeyboardEvent('keyup',o))})(${JSONObject.quote(text)})", null
+        )
+    }
+
+    fun toggleDesktop() {
+        desktop = !desktop
+        web?.let { applyUa(it); it.reload() }
+    }
+
+    fun isDesktop() = desktop
+
+    private fun togglePlay() {
+        web?.evaluateJavascript(
+            "(function(){var a=[].slice.call(document.querySelectorAll('video,audio'));" +
+                "var p=a.filter(function(m){return !m.paused&&!m.muted})[0];if(p){p.pause();return}" +
+                "var m=a[0];if(m){m.muted=false;m.play()}})()", null
+        )
+        handler.postDelayed({ pollPlaying() }, 400)
+    }
+
+    private fun pollPlaying() {
+        web?.evaluateJavascript(
+            "[].some.call(document.querySelectorAll('video,audio'),function(m){return !m.paused&&!m.ended&&!m.muted})"
+        ) { r ->
+            val now = r == "true"
+            if (now != playing) {
+                playing = now
+                // 車載で音が出始めたら、スマホ側の再生は止める(二重に鳴らないように)
+                if (now) pausePhoneMedia()
+                invalidate()
+            }
+        }
+    }
+
+    // ---------------- テンプレート ----------------
+    private fun action(icon: Int, onClick: () -> Unit): Action =
+        Action.Builder().setIcon(carIcon(carContext, icon)).setOnClickListener { onClick() }.build()
+
+    override fun onGetTemplate(): Template {
+        if (!allowed) {
+            return MessageTemplate.Builder(message.ifEmpty { "準備中です" })
+                .setTitle("Narra Browser")
+                .setHeaderAction(Action.APP_ICON)
+                .build()
+        }
+        val strip = ActionStrip.Builder()
+            .addAction(action(R.drawable.ic_car_back) {
+                if (fullView != null) hideFull() else web?.let { if (it.canGoBack()) it.goBack() }
+            })
+            .addAction(action(if (playing) R.drawable.ic_car_pause else R.drawable.ic_car_play) { togglePlay() })
+            .addAction(action(R.drawable.ic_car_reload) { web?.reload() })
+            .addAction(action(R.drawable.ic_car_menu) { screenManager.push(CarMenuScreen(carContext, this)) })
+            .build()
+        // PAN を入れると、対応する車ではドラッグ・ピンチ操作が届く
+        val mapStrip = ActionStrip.Builder()
+            .addAction(Action.PAN)
+            .addAction(action(R.drawable.ic_car_up) { scrollPage(0f, -displaySize.second * 0.6f) })
+            .addAction(action(R.drawable.ic_car_down) { scrollPage(0f, displaySize.second * 0.6f) })
+            .addAction(action(R.drawable.ic_car_home) { load(Prefs.homepage) })
+            .build()
+        return NavigationTemplate.Builder().setActionStrip(strip).setMapActionStrip(mapStrip).build()
+    }
+
+    val testPage: String get() = TEST_PAGE
+}
+
+private fun listLimit(ctx: CarContext): Int = try {
+    ctx.getCarService(ConstraintManager::class.java)
+        .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST).coerceAtLeast(1)
+} catch (_: Exception) { 6 }
+
+private fun row(title: String, onClick: () -> Unit): Row =
+    Row.Builder().setTitle(title).setOnClickListener { onClick() }.build()
+
+private fun listTemplate(title: String, rows: List<Row>, empty: String): Template {
+    val items = ItemList.Builder().setNoItemsMessage(empty)
+    rows.forEach { items.addItem(it) }
+    return ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK).setSingleList(items.build()).build()
+}
+
+private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScreen) : Screen(ctx) {
+    override fun onGetTemplate(): Template {
+        val rows = listOf(
+            row("URL・検索を入力") {
+                screenManager.push(CarInputScreen(carContext, "URL または検索語") { browser.openInput(it) })
+            },
+            row("テスト動画を再生(内蔵)") { browser.load(browser.testPage); screenManager.popToRoot() },
+            row("ページの入力欄に文字を入れる") {
+                screenManager.push(CarInputScreen(carContext, "先に画面の入力欄をタップ") { browser.typeText(it) })
+            },
+            row("スマホで開いているページ") {
+                CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }?.let { browser.load(it) }
+                screenManager.popToRoot()
+            },
+            row("ブックマーク") { screenManager.push(CarBookmarkScreen(carContext, browser)) },
+            row(if (browser.isDesktop()) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") {
+                browser.toggleDesktop(); screenManager.popToRoot()
+            }
+        )
+        return listTemplate("メニュー", rows.take(listLimit(carContext)), "項目がありません")
+    }
+}
+
+private class CarBookmarkScreen(ctx: CarContext, private val browser: CarBrowserScreen) : Screen(ctx) {
+    override fun onGetTemplate(): Template {
+        val rows = Prefs.bookmarks().take(listLimit(carContext)).map { b ->
+            row(b.title.ifBlank { b.url }) { browser.load(b.url); screenManager.popToRoot() }
+        }
+        return listTemplate("ブックマーク", rows, "ブックマークがありません")
+    }
+}
+
+private class CarInputScreen(
+    ctx: CarContext,
+    private val hint: String,
+    private val onDone: (String) -> Unit
+) : Screen(ctx) {
+    override fun onGetTemplate(): Template =
+        SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
+            override fun onSearchSubmitted(searchText: String) {
+                screenManager.popToRoot()
+                onDone(searchText)
+            }
+        })
+            .setHeaderAction(Action.BACK)
+            .setSearchHint(hint)
+            .setShowKeyboardByDefault(true)
+            .build()
+}
