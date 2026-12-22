@@ -76,9 +76,9 @@ class ShareIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "共有" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.50f
+        val size = minOf(width, height).toFloat() * 0.38f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
-        val lx = ox + size * 0.24f; val ly = oy + size * 0.50f
+        val lx = ox + size * 0.24f; val ly = oy + size * 0.38f
         val rx = ox + size * 0.76f; val ty = oy + size * 0.20f; val by = oy + size * 0.80f
         paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.10f
         canvas.drawLine(lx, ly, rx, ty, paint)
@@ -99,7 +99,7 @@ class TranslateIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "日本語に翻訳" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.60f
+        val size = minOf(width, height).toFloat() * 0.36f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         fun x(f: Float) = ox + size * f
         fun y(f: Float) = oy + size * f
