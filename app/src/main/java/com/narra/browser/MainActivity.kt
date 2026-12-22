@@ -728,11 +728,11 @@ class MainActivity : ComponentActivity() {
         // Spotify 専用画面が出ている時は、その裏のページが再生の本体。
         // 現在のタブだけを見ると、専用画面のタブとずれた時に曲送りが届かない
         val wv = spWebView ?: currentTab()?.webView ?: return
-        if ((action == "next" || action == "prev") && spWebView != null) {
+        if (action == "next" || action == "prev") {
             // 専用画面の曲送りボタンと同じ経路(__narraSp.cmd)を使う。
             // 無ければ従来のボタン探索に落とす
             wv.evaluateJavascript(
-                "if(window.__narraSp){window.__narraSp.cmd('" + action + "',null)}else{" +
+                "if(window.__narraSp){window.__narraSp.cmd('" + action + "',null)}" +
                 (if (action == "next") MEDIA_NEXT_JS else MEDIA_PREV_JS) + "}", null)
             return
         }
