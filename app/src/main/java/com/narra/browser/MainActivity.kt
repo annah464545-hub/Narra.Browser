@@ -556,7 +556,7 @@ class MainActivity : ComponentActivity() {
         if (durationMs > 0) meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
         val builtMeta = meta.build()
         ms.setMetadata(builtMeta)
-        autoMediaSession?.setMetadata(builtMeta)
+        if (playing) autoMediaSession?.setMetadata(builtMeta)
         val builtState =
             android.media.session.PlaybackState.Builder()
                 .setState(
