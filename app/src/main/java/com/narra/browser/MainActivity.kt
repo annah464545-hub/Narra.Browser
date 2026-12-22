@@ -76,7 +76,7 @@ class ShareIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "共有" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.50f
+        val size = minOf(width, height).toFloat() * 0.41f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         val lx = ox + size * 0.24f; val ly = oy + size * 0.38f
         val rx = ox + size * 0.76f; val ty = oy + size * 0.20f; val by = oy + size * 0.80f
@@ -99,7 +99,7 @@ class TranslateIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "日本語に翻訳" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.50f
+        val size = minOf(width, height).toFloat() * 0.38f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         fun x(f: Float) = ox + size * f
         fun y(f: Float) = oy + size * f
@@ -143,7 +143,7 @@ class TabCountView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "タブ" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.50f
+        val size = minOf(width, height).toFloat() * 0.33f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.09f
         canvas.drawRoundRect(RectF(ox, oy, ox + size, oy + size), size * 0.16f, size * 0.16f, paint)
@@ -152,6 +152,41 @@ class TabCountView(ctx: Context) : View(ctx) {
         paint.textSize = size * 0.52f
         paint.isFakeBoldText = true
         canvas.drawText(count.toString(), width / 2f, height / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+    }
+}
+
+/** 更新/停止アイコン: 文字グリフは大きさが揃わないため描画。ホーム(48px相当)に合わせた直径 */
+class ReloadIconView(ctx: Context) : View(ctx) {
+    var stopping: Boolean = false
+        set(value) { if (field != value) { field = value; contentDescription = if (value) "停止" else "再読み込み"; invalidate() } }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        style = Paint.Style.STROKE
+    }
+    init { isClickable = true; contentDescription = "再読み込み" }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = minOf(width, height).toFloat() * 0.38f
+        val cx = width / 2f; val cy = height / 2f
+        paint.strokeWidth = size * 0.11f
+        if (stopping) {
+            val r = size * 0.36f
+            canvas.drawLine(cx - r, cy - r, cx + r, cy + r, paint)
+            canvas.drawLine(cx + r, cy - r, cx - r, cy + r, paint)
+        } else {
+            val r = size * 0.42f
+            canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 300f, false, paint)
+            val tipX = cx + r * 0.5f; val tipY = cy - r * 0.87f
+            val head = Path().apply {
+                moveTo(tipX, tipY)
+                lineTo(tipX - size * 0.30f, tipY - size * 0.02f)
+                lineTo(tipX - size * 0.04f, tipY + size * 0.28f)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            canvas.drawPath(head, paint)
+            paint.style = Paint.Style.STROKE
+        }
     }
 }
 
@@ -709,7 +744,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: FrameLayout
     private lateinit var urlBox: EditText
     private lateinit var progressBar: ProgressBar
-    private lateinit var reloadBtn: TextView
+    private lateinit var reloadBtn: ReloadIconView
     private lateinit var tabsBtn: TabCountView
     private lateinit var backBtn: TextView
     private lateinit var fwdBtn: TranslateIconView
@@ -812,16 +847,16 @@ class MainActivity : ComponentActivity() {
         urlFrame.background = roundedBg(Ui.FIELD, 20)
         urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
-        starBtn.textSize = 26f; starBtn.setPadding(0,0,0,0); starBtn.gravity = Gravity.CENTER
+        starBtn.textSize = 28f; starBtn.includeFontPadding = false
         starBtn.contentDescription = "ブックマーク"
         urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         top.addView(urlFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        reloadBtn = flatButton("↻") {
+        reloadBtn = ReloadIconView(this)
+        reloadBtn.setOnClickListener {
             val t = currentTab()
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
-        reloadBtn.textSize = 26f; reloadBtn.setPadding(0,0,0,0)
         top.addView(reloadBtn, LinearLayout.LayoutParams(dp(52), dp(52)))
         val shareBtn = ShareIconView(this)
         shareBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
@@ -848,7 +883,8 @@ class MainActivity : ComponentActivity() {
         tabsBtn = TabCountView(this)
         tabsBtn.setOnClickListener { showTabsDialog() }
         val menuBtn = flatButton("☰") { showMenu() }
-        for (b in listOf(backBtn, homeBtn, menuBtn)) b.textSize = 28f
+        backBtn.textSize = 26f; homeBtn.textSize = 28f; menuBtn.textSize = 28f
+        for (b in listOf(backBtn, homeBtn, menuBtn)) b.includeFontPadding = false
         for (b in listOf<View>(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -943,7 +979,7 @@ class MainActivity : ComponentActivity() {
         val t = currentTab() ?: return
         val wv = t.webView
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
-        reloadBtn.text = if (t.progress < 100) "✕" else "↻"
+        reloadBtn.stopping = t.progress < 100
         progressBar.progress = t.progress
         progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
         backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
