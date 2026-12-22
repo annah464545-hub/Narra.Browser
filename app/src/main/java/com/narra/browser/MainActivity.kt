@@ -725,7 +725,17 @@ class MainActivity : ComponentActivity() {
         } else if (action == "play") {
             userPaused = false; wantPlaying = true; resumeTries = 0; ytResumeTries = 0
         }
-        val wv = currentTab()?.webView ?: return
+        // Spotify 専用画面が出ている時は、その裏のページが再生の本体。
+        // 現在のタブだけを見ると、専用画面のタブとずれた時に曲送りが届かない
+        val wv = spWebView ?: currentTab()?.webView ?: return
+        if ((action == "next" || action == "prev") && spWebView != null) {
+            // 専用画面の曲送りボタンと同じ経路(__narraSp.cmd)を使う。
+            // 無ければ従来のボタン探索に落とす
+            wv.evaluateJavascript(
+                "if(window.__narraSp){window.__narraSp.cmd('" + action + "',null)}else{" +
+                (if (action == "next") MEDIA_NEXT_JS else MEDIA_PREV_JS) + "}", null)
+            return
+        }
         val js = when {
             action == "play" -> "(function(){var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.play();})()"
             action == "pause" -> "(function(){window.__narraKeep=0;var m=window.__narraMediaEl||document.querySelector('video,audio');if(m)m.pause();})()"
@@ -4080,8 +4090,8 @@ class PlaybackService : android.app.Service() {
 
 // ---- Android Auto (メディア) ----
 // 車載画面に Narra Browser をメディアアプリとして出す入口。
-// ブラウザ画面そのものや映像は Android Auto へ投影できないため、
-// 車側では今再生中の音声の題名表示と再生/一時停止/曲送りを受け持つ。
+// 車側のメディア一覧では今再生中の音声の題名表示と再生/一時停止/曲送りを受け持つ。
+// ブラウザ画面そのものは停車中アプリ宣言(CAR_LAUNCHER、AndroidManifest)で出す。
 // テストモード(停車扱い)は車側の停車判定を変えられないので、
 // ここでは一覧の表示にだけ反映し、映像投影の可否は車側の仕様に従う。
 class AutoMediaBrowserService : android.service.media.MediaBrowserService() {

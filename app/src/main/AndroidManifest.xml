@@ -17,7 +17,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard|navigation|uiMode"
             android:exported="true"
             android:hardwareAccelerated="true"
             android:launchMode="singleTask"
@@ -27,6 +27,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.APP_BROWSER" />
+                <!-- Android Auto 停車中アプリ(ブラウザ)として車載画面に出す宣言。
+                     走行中は車側が起動・表示を止める。テストモードで停車扱いは作れない -->
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
             </intent-filter>
             <!-- 既定のブラウザとして選べるようにする -->
             <intent-filter>
