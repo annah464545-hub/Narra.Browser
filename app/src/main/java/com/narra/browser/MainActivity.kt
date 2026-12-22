@@ -99,7 +99,7 @@ class TranslateIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "日本語に翻訳" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.36f
+        val size = minOf(width, height).toFloat() * 0.50f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         fun x(f: Float) = ox + size * f
         fun y(f: Float) = oy + size * f
@@ -143,7 +143,7 @@ class TabCountView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "タブ" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.45f
+        val size = minOf(width, height).toFloat() * 0.36f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.09f
         canvas.drawRoundRect(RectF(ox, oy, ox + size, oy + size), size * 0.16f, size * 0.16f, paint)
