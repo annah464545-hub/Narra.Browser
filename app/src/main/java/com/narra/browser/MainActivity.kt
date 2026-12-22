@@ -76,7 +76,7 @@ class ShareIconView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "共有" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.72f
+        val size = minOf(width, height).toFloat() * 0.50f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         val lx = ox + size * 0.24f; val ly = oy + size * 0.50f
         val rx = ox + size * 0.76f; val ty = oy + size * 0.20f; val by = oy + size * 0.80f
@@ -94,12 +94,12 @@ class ShareIconView(ctx: Context) : View(ctx) {
 /** 翻訳アイコン: あ と A の角丸四角が重なり、曲線矢印で行き来する、アップロードされたデザインどおりの描画 */
 class TranslateIconView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(91, 155, 255); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        color = Color.WHITE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     init { isClickable = true; contentDescription = "日本語に翻訳" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.86f
+        val size = minOf(width, height).toFloat() * 0.60f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         fun x(f: Float) = ox + size * f
         fun y(f: Float) = oy + size * f
@@ -143,7 +143,7 @@ class TabCountView(ctx: Context) : View(ctx) {
     init { isClickable = true; contentDescription = "タブ" }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val size = minOf(width, height).toFloat() * 0.62f
+        val size = minOf(width, height).toFloat() * 0.45f
         val ox = (width - size) / 2f; val oy = (height - size) / 2f
         paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.09f
         canvas.drawRoundRect(RectF(ox, oy, ox + size, oy + size), size * 0.16f, size * 0.16f, paint)
@@ -821,7 +821,7 @@ class MainActivity : ComponentActivity() {
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
-        reloadBtn.textSize = 28f
+        reloadBtn.textSize = 22f; reloadBtn.setPadding(0,0,0,0)
         top.addView(reloadBtn, LinearLayout.LayoutParams(dp(52), dp(52)))
         val shareBtn = ShareIconView(this)
         shareBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
