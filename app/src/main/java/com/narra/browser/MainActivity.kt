@@ -723,7 +723,14 @@ class MainActivity : ComponentActivity() {
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
-        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        reloadBtn.textSize = 26f
+        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
+        starBtn.textSize = 24f
+        top.addView(starBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val shareBtn = flatButton("⇪") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
+        shareBtn.textSize = 26f
+        top.addView(shareBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
@@ -740,11 +747,11 @@ class MainActivity : ComponentActivity() {
         bottomBar = bottom
         bottom.orientation = LinearLayout.HORIZONTAL
         backBtn = flatButton("◀") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
-        fwdBtn = flatButton("あ") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
+        fwdBtn = flatButton("A/あ") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
         val homeBtn = flatButton("⌂") { loadUrl(Prefs.homepage) }
         tabsBtn = flatButton("▦ 1") { showTabsDialog() }
         val menuBtn = flatButton("☰") { showMenu() }
-        for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) { b.textSize = 24f; bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         rootFrame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
