@@ -832,7 +832,7 @@ class MainActivity : ComponentActivity() {
         urlBox.textSize = 14f
         urlBox.setSingleLine(true)
         urlBox.setSelectAllOnFocus(true)
-        urlBox.setPadding(dp(16), dp(8), dp(48), dp(8))
+        urlBox.setPadding(dp(16), dp(2), dp(48), dp(2)); urlBox.includeFontPadding=false
         urlBox.imeOptions = EditorInfo.IME_ACTION_GO
         urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         urlBox.setOnEditorActionListener { v, actionId, _ ->
@@ -883,8 +883,9 @@ class MainActivity : ComponentActivity() {
         tabsBtn = TabCountView(this)
         tabsBtn.setOnClickListener { showTabsDialog() }
         val menuBtn = flatButton("☰") { showMenu() }
-        backBtn.textSize = 26f; homeBtn.textSize = 28f; menuBtn.textSize = 28f
+        backBtn.textSize = 22f; homeBtn.textSize = 28f; menuBtn.textSize = 28f
         for (b in listOf(backBtn, homeBtn, menuBtn)) b.includeFontPadding = false
+        fwdBtn.translationY = dp(4).toFloat(); tabsBtn.translationY = dp(4).toFloat()
         for (b in listOf<View>(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
