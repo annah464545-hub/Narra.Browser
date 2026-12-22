@@ -4,9 +4,14 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -63,6 +68,92 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
 import org.json.JSONArray
 import org.json.JSONObject
+
+
+/** 共有アイコン: 左の点から右上・右下の点へ線でつないだ、アップロードされたデザインどおりの描画 */
+class ShareIconView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeCap = Paint.Cap.ROUND }
+    init { isClickable = true; contentDescription = "共有" }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = minOf(width, height).toFloat() * 0.72f
+        val ox = (width - size) / 2f; val oy = (height - size) / 2f
+        val lx = ox + size * 0.24f; val ly = oy + size * 0.50f
+        val rx = ox + size * 0.76f; val ty = oy + size * 0.20f; val by = oy + size * 0.80f
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.10f
+        canvas.drawLine(lx, ly, rx, ty, paint)
+        canvas.drawLine(lx, ly, rx, by, paint)
+        paint.style = Paint.Style.FILL
+        val r = size * 0.16f
+        canvas.drawCircle(lx, ly, r, paint)
+        canvas.drawCircle(rx, ty, r, paint)
+        canvas.drawCircle(rx, by, r, paint)
+    }
+}
+
+/** 翻訳アイコン: あ と A の角丸四角が重なり、曲線矢印で行き来する、アップロードされたデザインどおりの描画 */
+class TranslateIconView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(91, 155, 255); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    init { isClickable = true; contentDescription = "日本語に翻訳" }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = minOf(width, height).toFloat() * 0.86f
+        val ox = (width - size) / 2f; val oy = (height - size) / 2f
+        fun x(f: Float) = ox + size * f
+        fun y(f: Float) = oy + size * f
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.07f
+        canvas.drawRoundRect(RectF(x(0.06f), y(0.06f), x(0.58f), y(0.58f)), size * 0.14f, size * 0.14f, paint)
+        canvas.drawRoundRect(RectF(x(0.42f), y(0.42f), x(0.94f), y(0.94f)), size * 0.14f, size * 0.14f, paint)
+        // 右上の曲線矢印 (A側から あ側へ)
+        val top = Path().apply {
+            moveTo(x(0.94f), y(0.34f)); quadTo(x(0.94f), y(0.10f), x(0.72f), y(0.10f))
+        }
+        canvas.drawPath(top, paint)
+        val topHead = Path().apply {
+            moveTo(x(0.62f), y(0.10f)); lineTo(x(0.76f), y(0.02f)); lineTo(x(0.76f), y(0.18f)); close()
+        }
+        // 左下の曲線矢印 (あ側から A側へ)
+        val bottom = Path().apply {
+            moveTo(x(0.06f), y(0.66f)); quadTo(x(0.06f), y(0.90f), x(0.28f), y(0.90f))
+        }
+        canvas.drawPath(bottom, paint)
+        val bottomHead = Path().apply {
+            moveTo(x(0.38f), y(0.90f)); lineTo(x(0.24f), y(0.82f)); lineTo(x(0.24f), y(0.98f)); close()
+        }
+        paint.style = Paint.Style.FILL
+        canvas.drawPath(topHead, paint)
+        canvas.drawPath(bottomHead, paint)
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * 0.34f
+        paint.isFakeBoldText = true
+        canvas.drawText("あ", x(0.32f), y(0.32f) - (paint.descent() + paint.ascent()) / 2f, paint)
+        canvas.drawText("A", x(0.68f), y(0.68f) - (paint.descent() + paint.ascent()) / 2f, paint)
+    }
+}
+
+/** タブアイコン: □ の中に開いているタブ数を表示 */
+class TabCountView(ctx: Context) : View(ctx) {
+    var count: Int = 1
+        set(value) { if (field != value) { field = value; invalidate() } }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    init { isClickable = true; contentDescription = "タブ" }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = minOf(width, height).toFloat() * 0.62f
+        val ox = (width - size) / 2f; val oy = (height - size) / 2f
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = size * 0.09f
+        canvas.drawRoundRect(RectF(ox, oy, ox + size, oy + size), size * 0.16f, size * 0.16f, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * 0.52f
+        paint.isFakeBoldText = true
+        canvas.drawText(count.toString(), width / 2f, height / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+    }
+}
 
 class BrowserTab(val id: Int, var url: String) {
     var webView: WebView? = null
@@ -619,9 +710,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var urlBox: EditText
     private lateinit var progressBar: ProgressBar
     private lateinit var reloadBtn: TextView
-    private lateinit var tabsBtn: TextView
+    private lateinit var tabsBtn: TabCountView
     private lateinit var backBtn: TextView
-    private lateinit var fwdBtn: TextView
+    private lateinit var fwdBtn: TranslateIconView
     private lateinit var fullscreenHost: FrameLayout
     private var spPlayer: SpotifyPlayerView? = null   // Spotify のアプリ側再生画面
     private var spWebView: WebView? = null            // その画面が操作している(裏の)ページ
@@ -699,14 +790,14 @@ class MainActivity : ComponentActivity() {
         top.gravity = Gravity.CENTER_VERTICAL
         top.setPadding(dp(8), dp(6), dp(4), dp(6))
         urlBox = EditText(this)
-        urlBox.background = roundedBg(Ui.FIELD, 20)
+        urlBox.background = null
         urlBox.setTextColor(Ui.TEXT)
         urlBox.setHintTextColor(Ui.SUB)
         urlBox.hint = "検索または URL を入力"
         urlBox.textSize = 14f
         urlBox.setSingleLine(true)
         urlBox.setSelectAllOnFocus(true)
-        urlBox.setPadding(dp(16), dp(8), dp(16), dp(8))
+        urlBox.setPadding(dp(16), dp(8), dp(48), dp(8))
         urlBox.imeOptions = EditorInfo.IME_ACTION_GO
         urlBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         urlBox.setOnEditorActionListener { v, actionId, _ ->
@@ -717,20 +808,24 @@ class MainActivity : ComponentActivity() {
                 true
             } else false
         }
-        top.addView(urlBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val urlFrame = FrameLayout(this)
+        urlFrame.background = roundedBg(Ui.FIELD, 20)
+        urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
+        starBtn.textSize = 26f
+        starBtn.contentDescription = "ブックマーク"
+        urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        top.addView(urlFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         reloadBtn = flatButton("↻") {
             val t = currentTab()
             val wv = t?.webView
             if (t != null && wv != null) { if (t.progress < 100) wv.stopLoading() else { applyUa(t); installScripts(t, wv); wv.reload() } }
         }
-        reloadBtn.textSize = 26f
-        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
-        starBtn.textSize = 24f
-        top.addView(starBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
-        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val shareBtn = flatButton("⑃") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
-        shareBtn.textSize = 26f
-        top.addView(shareBtn, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        reloadBtn.textSize = 28f
+        top.addView(reloadBtn, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val shareBtn = ShareIconView(this)
+        shareBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.isNotEmpty()) { val i=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT, u) }; startActivity(Intent.createChooser(i, "共有")) } }
+        top.addView(shareBtn, LinearLayout.LayoutParams(dp(52), dp(52)))
         column.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
@@ -747,11 +842,14 @@ class MainActivity : ComponentActivity() {
         bottomBar = bottom
         bottom.orientation = LinearLayout.HORIZONTAL
         backBtn = flatButton("◀") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
-        fwdBtn = flatButton("あ⇄A") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
+        fwdBtn = TranslateIconView(this)
+        fwdBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
         val homeBtn = flatButton("⌂") { loadUrl(Prefs.homepage) }
-        tabsBtn = flatButton("▢") { showTabsDialog() }
+        tabsBtn = TabCountView(this)
+        tabsBtn.setOnClickListener { showTabsDialog() }
         val menuBtn = flatButton("☰") { showMenu() }
-        for (b in listOf(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) { b.textSize = 24f; bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        for (b in listOf(backBtn, homeBtn, menuBtn)) b.textSize = 28f
+        for (b in listOf<View>(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         rootFrame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -841,7 +939,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateBar() {
-        tabsBtn.text = "▢"
+        tabsBtn.count = tabs.size
         val t = currentTab() ?: return
         val wv = t.webView
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
@@ -849,7 +947,7 @@ class MainActivity : ComponentActivity() {
         progressBar.progress = t.progress
         progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
         backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
-        fwdBtn.alpha = if (wv != null && wv.canGoForward()) 1f else 0.4f
+        fwdBtn.alpha = 1f
     }
 
     private fun loadUrl(url: String) {
