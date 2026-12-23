@@ -125,6 +125,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var cssFull = false
     private var seenPhoneDesktop = false
     private var desktopScript: ScriptHandler? = null
+    private var layoutScript: ScriptHandler? = null
 
     @Volatile private var pageHost: String? = null
 
@@ -335,7 +336,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         }
         seenPhoneDesktop = phoneDesktop()
         desktop = seenPhoneDesktop
-        applyUa(wv)
         wv.setBackgroundColor(Color.BLACK)
         wv.keepScreenOn = true
         CookieManager.getInstance().setAcceptCookie(true)
@@ -355,6 +355,23 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 WebViewCompat.addDocumentStartJavaScript(wv, YoutubeSkip.JS, YoutubeAds.ORIGINS)
             }
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // Spotify の再生(DRM)対応と、再生要素の記録
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv, "document.hasFocus=()=>true;" + MainActivity.SPOTIFY_EME_JS, SpotifyAds.ORIGINS
+                )
+            }.onFailure { Log.w(TAG, "Spotify の対応を入れられません: $it") }
+            if (Prefs.spotifyAdMode != 0) runCatching {
+                WebViewCompat.addDocumentStartJavaScript(wv, SpotifyAds.js(Prefs.spotifyAdMode), SpotifyAds.ORIGINS)
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) runCatching {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
+                wv.settings, if (Prefs.hideRequestedWith) emptySet() else setOf("*")
+            )
+        }
+        applyUa(wv)
         wv.webViewClient = CarWebClient()
         wv.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -430,9 +447,14 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         }
         desktopScript?.remove()
         desktopScript = null
+        layoutScript?.remove()
+        layoutScript = null
+        if (desktop && Prefs.spotifyLayout && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
+            layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(1024), SpotifyLayout.ORIGINS)
+        }
         if (desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
             // 車の画面は小さいので、PC版の画面幅は 1024px にする(スマホ側は 1280px)
-            val js = "window.__narraViewportWidth=1024;" +
+            val js = "window.__narraViewportWidth=window.__narraViewportWidth||1024;" +
                 MainActivity.DESKTOP_JS.replace("@@FULL@@", full).replace("@@MAJOR@@", major)
             desktopScript = WebViewCompat.addDocumentStartJavaScript(wv, js, setOf("*"))
         }
@@ -627,7 +649,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
 
     private fun togglePlay() {
         web?.evaluateJavascript(
-            "(function(){var a=[].slice.call(document.querySelectorAll('video,audio'));" +
+            "(function(){var b=document.querySelector('[data-testid=control-button-playpause]');if(b){b.click();return}" +
+                "var a=[].slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]);" +
                 "var p=a.filter(function(m){return !m.paused&&!m.muted})[0];if(p){p.pause();return}" +
                 "var m=a[0];if(m){m.muted=false;m.play()}})()", null
         )
@@ -636,10 +659,10 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
 
     private fun pollPlaying() {
         web?.evaluateJavascript(
-            "(function(){var a=[].slice.call(document.querySelectorAll('video,audio'));" +
+            "(function(){var a=[].slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]);" +
                 "var m=a.filter(function(x){return !x.paused&&!x.ended&&!x.muted})[0];" +
                 "var on=!!m;if(m)window.__narraCarEl=m;else m=window.__narraCarEl;" +
-                "if(!m||!m.isConnected)return {fs:!!window.__narraFs};" +
+                "if(!m)return {fs:!!window.__narraFs};" +
                 "var d=(navigator.mediaSession&&navigator.mediaSession.metadata)||{};" +
                 "return {fs:!!window.__narraFs,on:on,t:d.title||document.title||'',a:d.artist||''," +
                 "p:Math.round((m.currentTime||0)*1000),d:isFinite(m.duration)?Math.round(m.duration*1000):0}})()"
@@ -692,7 +715,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
 
     private fun seekBy(seconds: Int) {
         web?.evaluateJavascript(
-            "(function(s){var m=window.__narraCarEl&&window.__narraCarEl.isConnected?window.__narraCarEl:document.querySelector('video,audio');" +
+            "(function(s){var m=window.__narraCarEl||document.querySelector('video,audio')||(window.__narraMediaEls||[])[0];" +
                 "if(m)m.currentTime=Math.max(0,m.currentTime+s)})($seconds)", null
         )
     }

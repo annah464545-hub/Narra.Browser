@@ -4045,7 +4045,7 @@ if(OF){window.fetch=function(input,init){
 };}
 }catch(e){}
 })();"""
-        private val SPOTIFY_EME_JS: String = listOf(EME_PART1, EME_PART2, EME_PART3).joinToString("\n")
+        internal val SPOTIFY_EME_JS: String = listOf(EME_PART1, EME_PART2, EME_PART3).joinToString("\n")
 
         internal const val DESKTOP_JS = """
 (function(){
@@ -4183,11 +4183,14 @@ private fun carPlaybackState(playing: Boolean, positionMs: Long): android.media.
 
 /** 車のメディアボタンに対応する、車載ページ用の JavaScript */
 internal fun carMediaJs(action: String): String {
-    val media = "var a=[].slice.call(document.querySelectorAll('video,audio'));" +
-        "var m=window.__narraCarEl&&window.__narraCarEl.isConnected?window.__narraCarEl:a[0];"
+    val media = "var a=[].slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]);" +
+        "var m=window.__narraCarEl||a[0];"
+    val button = "var b=document.querySelector('[data-testid=control-button-playpause]');"
     return when {
-        action == "play" -> "(function(){" + media + "if(m)m.play()})()"
-        action == "pause" -> "(function(){" + media + "if(m)m.pause()})()"
+        action == "play" -> "(function(){" + button +
+            "if(b){if(/play|再生/i.test(b.getAttribute('aria-label')||''))b.click();return}" + media + "if(m)m.play()})()"
+        action == "pause" -> "(function(){" + button +
+            "if(b){if(/pause|一時停止/i.test(b.getAttribute('aria-label')||''))b.click();return}" + media + "if(m)m.pause()})()"
         action.startsWith("seek:") -> "(function(){" + media + "if(m)m.currentTime=" + action.removePrefix("seek:") + "})()"
         action == "next" -> MEDIA_NEXT_JS
         action == "prev" -> MEDIA_PREV_JS
