@@ -548,11 +548,20 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         val wv = web ?: return
         lastScrollAt = SystemClock.elapsedRealtime()
         val scale = wv.scale.takeIf { it > 0f } ?: 1f
+        // 動かしたい向きに、まだ動かせる部分だけを選ぶ。横並びの一覧(カルーセル)が画面中央に
+        // あると、それを上下に動かそうとしてスクロールできなくなるため
         wv.evaluateJavascript(
-            "(function(x,y){var e=document.elementFromPoint(innerWidth/2,innerHeight/2);" +
-                "while(e&&e!==document.body&&e!==document.documentElement){var s=getComputedStyle(e);" +
-                "if((e.scrollHeight>e.clientHeight+2&&/auto|scroll/.test(s.overflowY))||(e.scrollWidth>e.clientWidth+2&&/auto|scroll/.test(s.overflowX))){e.scrollBy(x,y);return}" +
-                "e=e.parentElement}window.scrollBy(x,y)})(${dx / scale},${dy / scale})", null
+            "(function(x,y){var v=Math.abs(y)>=Math.abs(x),d=v?y:x;" +
+                "function can(e){var o=getComputedStyle(e)[v?'overflowY':'overflowX'];if(!/auto|scroll|overlay/.test(o))return false;" +
+                "var pos=v?e.scrollTop:e.scrollLeft,max=v?e.scrollHeight-e.clientHeight:e.scrollWidth-e.clientWidth;" +
+                "return max>2&&(d<0?pos>1:pos<max-1)}" +
+                "var e=document.elementFromPoint(innerWidth/2,innerHeight/2);" +
+                "while(e&&e!==document.body&&e!==document.documentElement){if(can(e)){e.scrollBy(v?0:x,v?y:0);return}e=e.parentElement}" +
+                "var r=document.scrollingElement||document.documentElement,before=v?r.scrollTop:r.scrollLeft;window.scrollBy(x,y);" +
+                "if((v?r.scrollTop:r.scrollLeft)!==before)return;" +
+                "var best=null,area=0;[].forEach.call(document.querySelectorAll('*'),function(n){" +
+                "var a=n.clientWidth*n.clientHeight;if(a>area&&can(n)){best=n;area=a}});" +
+                "if(best)best.scrollBy(v?0:x,v?y:0)})(${dx / scale},${dy / scale})", null
         )
     }
 
