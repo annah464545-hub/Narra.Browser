@@ -2,12 +2,14 @@ package com.narra.browser
 
 import android.annotation.SuppressLint
 import android.app.Presentation
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.browse.MediaBrowser
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -133,7 +135,17 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         }
     }
 
+    // 車のメディアカードに出すには、自分のメディアサービスが起きている必要がある
+    private var mediaBrowser: MediaBrowser? = null
+
     init {
+        setCarMediaHandler { action -> handler.post { web?.evaluateJavascript(carMediaJs(action), null) } }
+        runCatching {
+            mediaBrowser = MediaBrowser(
+                carContext, ComponentName(carContext, AutoMediaBrowserService::class.java),
+                MediaBrowser.ConnectionCallback(), null
+            ).also { it.connect() }
+        }.onFailure { Log.w(TAG, "メディアサービスに接続できません: $it") }
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             // メニュー画面を開いても映像は続けたいので、止めるのは画面が破棄されるときだけ
@@ -144,6 +156,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 if (speedRegistered) runCatching {
                     carContext.getCarService(CarHardwareManager::class.java).carInfo.removeSpeedListener(speedListener)
                 }
+                setCarMediaHandler(null)
+                runCatching { mediaBrowser?.disconnect() }
                 releaseDisplay()
                 web?.destroy()
                 web = null
@@ -507,6 +521,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         wv.loadUrl(url)
     }
 
+    fun reload() { web?.reload() }
+
     fun openPhonePage() {
         val url = CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") } ?: return
         seenPhoneDesktop = phoneDesktop()
@@ -557,9 +573,17 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
 
     private fun pollPlaying() {
         web?.evaluateJavascript(
-            "[].some.call(document.querySelectorAll('video,audio'),function(m){return !m.paused&&!m.ended&&!m.muted})"
+            "(function(){var a=[].slice.call(document.querySelectorAll('video,audio'));" +
+                "var m=a.filter(function(x){return !x.paused&&!x.ended&&!x.muted})[0];" +
+                "var on=!!m;if(m)window.__narraCarEl=m;else m=window.__narraCarEl;" +
+                "if(!m||!m.isConnected)return null;" +
+                "var d=(navigator.mediaSession&&navigator.mediaSession.metadata)||{};" +
+                "return {on:on,t:d.title||document.title||'',a:d.artist||''," +
+                "p:Math.round((m.currentTime||0)*1000),d:isFinite(m.duration)?Math.round(m.duration*1000):0}})()"
         ) { r ->
-            val now = r == "true"
+            val o = runCatching { JSONObject(r) }.getOrNull()
+            val now = o?.optBoolean("on") == true
+            reportCarMedia(now, o?.optString("t") ?: "", o?.optString("a") ?: "", o?.optLong("p") ?: 0L, o?.optLong("d") ?: 0L)
             if (now != playing) {
                 playing = now
                 // 車載で音が出始めたら、スマホ側の再生は止める(二重に鳴らないように)
@@ -567,6 +591,28 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 invalidate()
             }
         }
+    }
+
+    /**
+     * 一番大きい動画(または埋め込み枠)を、画面いっぱいに広げる/戻す。
+     * サイトの全画面機能は画面へのタップが無いと動かないので、表示の指定を書き換える方式にする。
+     */
+    private fun toggleFullscreen() {
+        if (fullView != null) { hideFull(); return }
+        web?.evaluateJavascript(
+            "(function(){if(window.__narraFs){window.__narraFs();return}" +
+                "var el=null,best=0;[].forEach.call(document.querySelectorAll('video,iframe'),function(e){" +
+                "var r=e.getBoundingClientRect();if(r.width*r.height>best){best=r.width*r.height;el=e}});" +
+                "if(!el)return;var saved=[];function set(e,c){saved.push([e,e.getAttribute('style')]);e.style.cssText+=';'+c}" +
+                "set(el,'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;" +
+                "max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;" +
+                "object-fit:contain!important;z-index:2147483647!important;background:#000!important');" +
+                "for(var p=el.parentElement;p&&p!==document.documentElement;p=p.parentElement)" +
+                "set(p,'transform:none!important;filter:none!important;perspective:none!important;contain:none!important;" +
+                "will-change:auto!important;z-index:2147483647!important;overflow:visible!important');" +
+                "window.__narraFs=function(){saved.forEach(function(s){if(s[1]===null)s[0].removeAttribute('style');" +
+                "else s[0].setAttribute('style',s[1])});delete window.__narraFs}})()", null
+        )
     }
 
     // ---------------- テンプレート ----------------
@@ -585,7 +631,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 if (fullView != null) hideFull() else web?.let { if (it.canGoBack()) it.goBack() }
             })
             .addAction(action(if (playing) R.drawable.ic_car_pause else R.drawable.ic_car_play) { togglePlay() })
-            .addAction(action(R.drawable.ic_car_reload) { web?.reload() })
+            .addAction(action(R.drawable.ic_car_fullscreen) { toggleFullscreen() })
             .addAction(action(R.drawable.ic_car_menu) { screenManager.push(CarMenuScreen(carContext, this)) })
             .build()
         // PAN を入れると、対応する車ではドラッグ・ピンチ操作が届く
@@ -630,6 +676,7 @@ private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScre
                 screenManager.popToRoot()
             },
             row("ブックマーク") { screenManager.push(CarBookmarkScreen(carContext, browser)) },
+            row("再読み込み") { browser.reload(); screenManager.popToRoot() },
             row(if (browser.isDesktop()) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") {
                 browser.toggleDesktop(); screenManager.popToRoot()
             }

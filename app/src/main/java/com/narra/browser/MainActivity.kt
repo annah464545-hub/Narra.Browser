@@ -574,7 +574,7 @@ class MainActivity : ComponentActivity() {
         if (durationMs > 0) meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
         val builtMeta = meta.build()
         ms.setMetadata(builtMeta)
-        if (playing) autoMediaSession?.setMetadata(builtMeta)
+        if (playing) { carOwnsMedia = false; autoMediaSession?.setMetadata(builtMeta) }
         val builtState =
             android.media.session.PlaybackState.Builder()
                 .setState(
@@ -590,8 +590,10 @@ class MainActivity : ComponentActivity() {
                     android.media.session.PlaybackState.ACTION_SEEK_TO
                 ).build()
         ms.setPlaybackState(builtState)
-        autoMediaSession?.setPlaybackState(builtState)
-        autoMediaSession?.isActive = true
+        if (!carOwnsMedia) {
+            autoMediaSession?.setPlaybackState(builtState)
+            autoMediaSession?.isActive = true
+        }
         ms.isActive = true
         if (playing && android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -4084,6 +4086,70 @@ private const val MEDIA_ACTION = "com.narra.browser.MEDIA_ACTION"
 // updateMediaControls が題名・再生状態をここにも流す
 @Volatile private var autoMediaSession: android.media.session.MediaSession? = null
 
+// 車載画面の WebView が再生している間は、車のメディアカードと操作ボタンを車載側が受け持つ
+@Volatile private var carMediaHandler: ((String) -> Unit)? = null
+@Volatile private var carOwnsMedia = false
+
+internal fun setCarMediaHandler(handler: ((String) -> Unit)?) {
+    carMediaHandler = handler
+    if (handler == null && carOwnsMedia) {
+        carOwnsMedia = false
+        autoMediaSession?.setPlaybackState(carPlaybackState(false, 0L))
+    }
+}
+
+/** 車載画面の再生状態を、車のメディアカードへ送る */
+internal fun reportCarMedia(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
+    if (playing) carOwnsMedia = true
+    if (!carOwnsMedia) return
+    val session = autoMediaSession ?: return
+    val name = title.ifBlank { "Narra.Browser" }
+    val old = session.controller.metadata
+    if (old?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) != name ||
+        old?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) != durationMs
+    ) {
+        session.setMetadata(
+            android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, name)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                .build()
+        )
+    }
+    session.setPlaybackState(carPlaybackState(playing, positionMs))
+    session.isActive = true
+}
+
+private fun carPlaybackState(playing: Boolean, positionMs: Long): android.media.session.PlaybackState {
+    val s = android.media.session.PlaybackState.Builder()
+    s.setState(
+        if (playing) android.media.session.PlaybackState.STATE_PLAYING else android.media.session.PlaybackState.STATE_PAUSED,
+        positionMs.coerceAtLeast(0L), if (playing) 1f else 0f
+    )
+    s.setActions(
+        android.media.session.PlaybackState.ACTION_PLAY or
+            android.media.session.PlaybackState.ACTION_PAUSE or
+            android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or
+            android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            android.media.session.PlaybackState.ACTION_SEEK_TO
+    )
+    return s.build()
+}
+
+/** 車のメディアボタンに対応する、車載ページ用の JavaScript */
+internal fun carMediaJs(action: String): String {
+    val media = "var a=[].slice.call(document.querySelectorAll('video,audio'));" +
+        "var m=window.__narraCarEl&&window.__narraCarEl.isConnected?window.__narraCarEl:a[0];"
+    return when {
+        action == "play" -> "(function(){" + media + "if(m)m.play()})()"
+        action == "pause" -> "(function(){" + media + "if(m)m.pause()})()"
+        action.startsWith("seek:") -> "(function(){" + media + "if(m)m.currentTime=" + action.removePrefix("seek:") + "})()"
+        action == "next" -> MEDIA_NEXT_JS
+        action == "prev" -> MEDIA_PREV_JS
+        else -> "void 0"
+    }
+}
+
 /** 車載画面で音が出始めた時に、スマホ側の再生を止める */
 internal fun pausePhoneMedia() { mediaActionHandler?.invoke("pause") }
 
@@ -4158,7 +4224,7 @@ class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
     }
 
     private fun forward(action: String) {
-        val handler = mediaActionHandler
+        val handler = (if (carOwnsMedia) carMediaHandler else null) ?: mediaActionHandler
         if (handler != null) {
             handler(action)
         } else {
