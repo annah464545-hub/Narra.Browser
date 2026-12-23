@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
@@ -55,6 +54,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -64,6 +66,8 @@ import java.io.ByteArrayInputStream
 object CarBrowserBridge {
     /** スマホで表示中のタブのURL */
     @Volatile var phoneUrl: String? = null
+    /** そのタブが PC版表示かどうか(スマホ側がまだ起きていなければ null) */
+    @Volatile var phoneDesktop: Boolean? = null
 }
 
 private const val TAG = "NarraCar"
@@ -104,7 +108,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var cover: View? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
-    private var stableArea: Rect? = null
 
     private var speedMps: Float? = null
     private var lastSpeedAt = 0L
@@ -115,6 +118,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var message = ""
     private var playing = false
     private var desktop = false
+    private var seenPhoneDesktop = false
+    private var desktopScript: ScriptHandler? = null
 
     @Volatile private var pageHost: String? = null
 
@@ -122,6 +127,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private val tick = object : Runnable {
         override fun run() {
             runCatching { evaluate() }.onFailure { Log.e(TAG, "状態の確認に失敗", it) }
+            followPhoneDesktop()
             pollPlaying()
             handler.postDelayed(this, 1000)
         }
@@ -215,21 +221,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         runCatching { display?.surface = null }
     }
 
-    override fun onStableAreaChanged(stableArea: Rect) {
-        this.stableArea = Rect(stableArea)
-        applyInsets()
-    }
-
-    /** 車側のボタンに隠れない範囲にページを置く */
-    private fun applyInsets() {
-        val r = root ?: return
-        val a = stableArea ?: return
-        val (w, h, _) = displaySize
-        if (a.width() > 0 && a.height() > 0) {
-            r.setPadding(a.left, a.top, (w - a.right).coerceAtLeast(0), (h - a.bottom).coerceAtLeast(0))
-        }
-    }
-
     private fun ensureDisplay() {
         val c = surfaceContainer ?: return
         val surf = c.surface ?: return
@@ -273,7 +264,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             root = frame
             cover = black
             web = wv
-            applyInsets()
             if (firstTime) load(startUrl())
         } catch (e: Exception) {
             vd.release()
@@ -326,6 +316,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             allowFileAccess = false
             allowContentAccess = false
         }
+        seenPhoneDesktop = phoneDesktop()
+        desktop = seenPhoneDesktop
         applyUa(wv)
         wv.setBackgroundColor(Color.BLACK)
         wv.keepScreenOn = true
@@ -374,12 +366,57 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         fullCallback = null
     }
 
+    /** スマホで開いているタブの PC版表示の設定 */
+    private fun phoneDesktop(): Boolean =
+        CarBrowserBridge.phoneDesktop
+            ?: Prefs.loadSession()?.let { it.third.getOrNull(it.second) }
+            ?: false
+
+    /** スマホ側で PC版表示を切り替えたら、車載側も合わせる */
+    private fun followPhoneDesktop() {
+        if (web == null) return
+        val phone = phoneDesktop()
+        if (phone != seenPhoneDesktop) {
+            seenPhoneDesktop = phone
+            setDesktop(phone)
+        }
+    }
+
+    private fun setDesktop(on: Boolean) {
+        if (desktop == on) return
+        desktop = on
+        web?.let { applyUa(it); it.reload() }
+    }
+
+    /** UA・Client Hints・画面幅の指定を、PC/スマホに合わせる(スマホ側のブラウザと同じ方式) */
     private fun applyUa(wv: WebView) {
         val def = WebSettings.getDefaultUserAgent(carContext)
-        val version = Regex("Chrome/([0-9.]+)").find(def)?.groupValues?.get(1) ?: "131.0.0.0"
+        val full = Regex("Chrome/([0-9.]+)").find(def)?.groupValues?.get(1) ?: "131.0.0.0"
+        val major = full.substringBefore('.')
         wv.settings.userAgentString =
-            if (desktop) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$version Safari/537.36"
+            if (desktop) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$full Safari/537.36"
             else def.replace("; wv", "").replace(" Version/4.0", "")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
+            val md = UserAgentMetadata.Builder()
+            if (desktop) {
+                fun brand(name: String, major: String, full: String) =
+                    UserAgentMetadata.BrandVersion.Builder().setBrand(name).setMajorVersion(major).setFullVersion(full).build()
+                md.setBrandVersionList(
+                    listOf(brand("Chromium", major, full), brand("Google Chrome", major, full), brand("Not_A Brand", "24", "24.0.0.0"))
+                )
+                    .setFullVersion(full).setPlatform("Windows").setPlatformVersion("15.0.0")
+                    .setMobile(false).setModel("").setArchitecture("x86").setBitness(64).setWow64(false)
+            }
+            WebSettingsCompat.setUserAgentMetadata(wv.settings, md.build())
+        }
+        desktopScript?.remove()
+        desktopScript = null
+        if (desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
+            // 車の画面は小さいので、PC版の画面幅は 1024px にする(スマホ側は 1280px)
+            val js = "window.__narraViewportWidth=1024;" +
+                MainActivity.DESKTOP_JS.replace("@@FULL@@", full).replace("@@MAJOR@@", major)
+            desktopScript = WebViewCompat.addDocumentStartJavaScript(wv, js, setOf("*"))
+        }
     }
 
     private inner class CarWebClient : WebViewClient() {
@@ -470,6 +507,14 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         wv.loadUrl(url)
     }
 
+    fun openPhonePage() {
+        val url = CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") } ?: return
+        seenPhoneDesktop = phoneDesktop()
+        desktop = seenPhoneDesktop
+        web?.let { applyUa(it) }
+        load(url)
+    }
+
     fun openInput(input: String) {
         val t = input.trim()
         if (t.isEmpty()) return
@@ -496,8 +541,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     }
 
     fun toggleDesktop() {
-        desktop = !desktop
-        web?.let { applyUa(it); it.reload() }
+        setDesktop(!desktop)
     }
 
     fun isDesktop() = desktop
@@ -532,7 +576,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     override fun onGetTemplate(): Template {
         if (!allowed) {
             return MessageTemplate.Builder(message.ifEmpty { "準備中です" })
-                .setTitle("Narra Browser")
+                .setTitle("Narra.Browser")
                 .setHeaderAction(Action.APP_ICON)
                 .build()
         }
@@ -582,7 +626,7 @@ private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScre
                 screenManager.push(CarInputScreen(carContext, "先に画面の入力欄をタップ") { browser.typeText(it) })
             },
             row("スマホで開いているページ") {
-                CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }?.let { browser.load(it) }
+                browser.openPhonePage()
                 screenManager.popToRoot()
             },
             row("ブックマーク") { screenManager.push(CarBookmarkScreen(carContext, browser)) },

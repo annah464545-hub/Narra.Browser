@@ -1025,6 +1025,7 @@ class MainActivity : ComponentActivity() {
         val t = currentTab() ?: return
         val wv = t.webView
         CarBrowserBridge.phoneUrl = t.url
+        CarBrowserBridge.phoneDesktop = t.desktop
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
         reloadBtn.stopping = t.progress < 100
         progressBar.progress = t.progress
@@ -4034,7 +4035,7 @@ if(OF){window.fetch=function(input,init){
 })();"""
         private val SPOTIFY_EME_JS: String = listOf(EME_PART1, EME_PART2, EME_PART3).joinToString("\n")
 
-        private const val DESKTOP_JS = """
+        internal const val DESKTOP_JS = """
 (function(){
 try{ window.__narraDesktopMode=true; }catch(e){}
 function def(o,k,g){ try{ Object.defineProperty(o,k,{get:g,configurable:true}); }catch(e){} }

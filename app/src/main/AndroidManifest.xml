@@ -62,7 +62,7 @@
             android:name=".CarBrowserService"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="Narra 画面">
+            android:label="Narra.Browser">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.NAVIGATION" />
