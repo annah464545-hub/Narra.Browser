@@ -736,6 +736,8 @@ class MainActivity : ComponentActivity() {
         // Spotify 専用画面が出ている時は、その裏のページが再生の本体。
         // 現在のタブだけを見ると、専用画面のタブとずれた時に曲送りが届かない
         val wv = liveMediaSource() ?: spWebView ?: currentTab()?.webView ?: return
+        logMediaState(wv, "before $action")
+        wv.postDelayed({ logMediaState(wv, "after $action") }, 1500)
         if (action == "next" || action == "prev") {
             // 専用画面の曲送りボタンと同じ経路(__narraSp.cmd)を使う。
             // 無ければ従来のボタン探索に落とす
@@ -753,6 +755,17 @@ class MainActivity : ComponentActivity() {
             else -> "void 0"
         }
         wv.evaluateJavascript(js, null)
+    }
+
+    /** 調査用: adb logcat の NarraMedia に、操作対象ページの状態を出す(曲名やURLのパスは出さない) */
+    private fun logMediaState(wv: WebView, label: String) {
+        wv.evaluateJavascript(
+            "(function(){var b=document.querySelector('[data-testid=\\\"control-button-playpause\\\"]');" +
+                "var m=window.__narraMediaEl;" +
+                "return location.host+' sp='+!!window.__narraSp+' button='+(b?(b.getAttribute('aria-label')||'no-label')+(b.disabled?'(disabled)':''):'none')+" +
+                "' media='+document.querySelectorAll('video,audio').length+'+'+(window.__narraMediaEls||[]).length+" +
+                "' element='+(m?(m.paused?'paused':'playing')+'@'+Math.round(m.currentTime):'none')})()"
+        ) { r -> android.util.Log.i("NarraMedia", "$label: $r") }
     }
 
     private val tabs = ArrayList<BrowserTab>()
@@ -4104,6 +4117,7 @@ internal fun narraSession(context: android.content.Context): android.media.sessi
 
 private fun routeMediaAction(app: android.content.Context, action: String) {
     val handler = (if (carOwnsMedia) carMediaHandler else null) ?: mediaActionHandler
+    android.util.Log.i("NarraMedia", "received=$action carScreen=$carOwnsMedia handler=${handler != null}")
     if (handler != null) {
         handler(action)
     } else {
