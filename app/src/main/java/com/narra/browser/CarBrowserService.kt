@@ -758,9 +758,6 @@ private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScre
             row(if (browser.isDesktop()) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") {
                 browser.toggleDesktop(); screenManager.popToRoot()
             },
-            row("ページの入力欄に文字を入れる") {
-                screenManager.push(CarInputScreen(carContext, "先に画面の入力欄をタップ") { browser.typeText(it) })
-            },
             row("スマホで開いているページ") {
                 browser.openPhonePage()
                 screenManager.popToRoot()
