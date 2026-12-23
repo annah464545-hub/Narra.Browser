@@ -547,15 +547,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setupMediaSession() {
-        val ms = android.media.session.MediaSession(this, "NarraBrowser")
-        ms.setCallback(object : android.media.session.MediaSession.Callback() {
-            override fun onPlay() { mediaKey("play") }
-            override fun onPause() { mediaKey("pause") }
-            override fun onSkipToNext() { mediaKey("next") }
-            override fun onSkipToPrevious() { mediaKey("prev") }
-            override fun onSeekTo(pos: Long) { mediaKey("seek:" + (pos / 1000.0)) }
-        })
-        mediaSession = ms
+        mediaSession = narraSession(applicationContext)
         mediaActionHandler = { action -> runOnUiThread { mediaKey(action) } }
         val nm = getSystemService(android.app.NotificationManager::class.java)
         nm?.createNotificationChannel(
@@ -573,8 +565,8 @@ class MainActivity : ComponentActivity() {
             .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, mediaArtist)
         if (durationMs > 0) meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs)
         val builtMeta = meta.build()
-        ms.setMetadata(builtMeta)
-        if (playing) { carOwnsMedia = false; autoMediaSession?.setMetadata(builtMeta) }
+        if (playing) carOwnsMedia = false
+        if (!carOwnsMedia) ms.setMetadata(builtMeta)
         val builtState =
             android.media.session.PlaybackState.Builder()
                 .setState(
@@ -589,11 +581,7 @@ class MainActivity : ComponentActivity() {
                     android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
                     android.media.session.PlaybackState.ACTION_SEEK_TO
                 ).build()
-        ms.setPlaybackState(builtState)
-        if (!carOwnsMedia) {
-            autoMediaSession?.setPlaybackState(builtState)
-            autoMediaSession?.isActive = true
-        }
+        if (!carOwnsMedia) ms.setPlaybackState(builtState)
         ms.isActive = true
         if (playing && android.os.Build.VERSION.SDK_INT >= 33 && !notifAsked &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -829,6 +817,12 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         if (tabs.isEmpty()) openNewTab(Prefs.homepage)
         askCarSpeedPermissionOnce()
+        // v1.9.17 で「音声のみ」にした端末は、車載画面を元に戻す
+        packageManager.setComponentEnabledSetting(
+            android.content.ComponentName(this, CarBrowserService::class.java),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            android.content.pm.PackageManager.DONT_KILL_APP
+        )
     }
 
     /** Android Auto の停車判定に使う車速の許可。一度だけ聞く(Android Auto が無い端末では、何も表示されない) */
@@ -1405,8 +1399,11 @@ class MainActivity : ComponentActivity() {
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Exception) {}
         mediaActionHandler = null
         try { getSystemService(android.app.NotificationManager::class.java)?.cancel(MEDIA_NOTIF_ID) } catch (_: Exception) {}
-        mediaSession?.isActive = false
-        mediaSession?.release()
+        // セッションは車載側と共用なので解放しない
+        if (!carOwnsMedia) {
+            mediaSession?.setPlaybackState(carPlaybackState(false, 0L))
+            mediaSession?.isActive = false
+        }
         mediaSession = null
         SkipMute.off()
         for (t in tabs) { t.webView?.destroy(); t.webView = null }
@@ -4084,25 +4081,59 @@ private const val MEDIA_ACTION = "com.narra.browser.MEDIA_ACTION"
 @Volatile private var mediaActionHandler: ((String) -> Unit)? = null
 // Android Auto 用セッション。車側が接続した時に AutoMediaBrowserService が入れ、
 // updateMediaControls が題名・再生状態をここにも流す
-@Volatile private var autoMediaSession: android.media.session.MediaSession? = null
+
+// メディアセッションはアプリ全体で1つだけ(Narra.TV と同じ形)。通知・Android Auto の
+// メディアカード・車載画面の再生が同じものを使う。2つあると車側のカードに再生情報が出ない
+private var sharedSession: android.media.session.MediaSession? = null
+
+internal fun narraSession(context: android.content.Context): android.media.session.MediaSession {
+    sharedSession?.let { return it }
+    val app = context.applicationContext
+    val ms = android.media.session.MediaSession(app, "NarraBrowser")
+    ms.setCallback(object : android.media.session.MediaSession.Callback() {
+        override fun onPlay() { routeMediaAction(app, "play") }
+        override fun onPause() { routeMediaAction(app, "pause") }
+        override fun onSkipToNext() { routeMediaAction(app, "next") }
+        override fun onSkipToPrevious() { routeMediaAction(app, "prev") }
+        override fun onSeekTo(pos: Long) { routeMediaAction(app, "seek:" + (pos / 1000.0)) }
+        override fun onPlayFromMediaId(mediaId: String?, extras: android.os.Bundle?) { routeMediaAction(app, "play") }
+    })
+    sharedSession = ms
+    return ms
+}
+
+private fun routeMediaAction(app: android.content.Context, action: String) {
+    val handler = (if (carOwnsMedia) carMediaHandler else null) ?: mediaActionHandler
+    if (handler != null) {
+        handler(action)
+    } else {
+        // ブラウザがまだ起きていない時は前面に出してから再生を受け付ける
+        try {
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
+    }
+}
 
 // 車載画面の WebView が再生している間は、車のメディアカードと操作ボタンを車載側が受け持つ
 @Volatile private var carMediaHandler: ((String) -> Unit)? = null
 @Volatile private var carOwnsMedia = false
 
+/** 再生中の表示を車載画面が受け持っているか */
+internal fun carOwnsPlayback(): Boolean = carOwnsMedia
+
 internal fun setCarMediaHandler(handler: ((String) -> Unit)?) {
     carMediaHandler = handler
     if (handler == null && carOwnsMedia) {
         carOwnsMedia = false
-        autoMediaSession?.setPlaybackState(carPlaybackState(false, 0L))
+        sharedSession?.setPlaybackState(carPlaybackState(false, 0L))
     }
 }
 
 /** 車載画面の再生状態を、車のメディアカードへ送る */
-internal fun reportCarMedia(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
+internal fun reportCarMedia(context: android.content.Context, playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
     if (playing) carOwnsMedia = true
     if (!carOwnsMedia) return
-    val session = autoMediaSession ?: return
+    val session = narraSession(context)
     val name = title.ifBlank { "Narra.Browser" }
     val old = session.controller.metadata
     if (old?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) != name ||
@@ -4191,7 +4222,9 @@ class PlaybackService : android.app.Service() {
         getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(ch)
         val n = android.app.Notification.Builder(this, "playback")
             .setSmallIcon(android.R.drawable.stat_sys_headset)
-            .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true).build()
+            .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true)
+            .setStyle(android.app.Notification.MediaStyle().setMediaSession(narraSession(this).sessionToken))
+            .build()
         if (android.os.Build.VERSION.SDK_INT >= 29)
             startForeground(9103, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         else startForeground(9103, n)
@@ -4204,38 +4237,11 @@ class PlaybackService : android.app.Service() {
 // 車側のメディア一覧では今再生中の音声の題名表示と再生/一時停止/曲送りを受け持つ。
 // 車載画面へのブラウザ表示(停車中のみ・テストモード対応)は CarBrowserService が受け持つ。
 class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
-    private var session: android.media.session.MediaSession? = null
-
     override fun onCreate() {
         super.onCreate()
-        val ms = android.media.session.MediaSession(this, "NarraBrowserAuto")
-        ms.setCallback(object : android.media.session.MediaSession.Callback() {
-            override fun onPlay() { forward("play") }
-            override fun onPause() { forward("pause") }
-            override fun onSkipToNext() { forward("next") }
-            override fun onSkipToPrevious() { forward("prev") }
-            override fun onSeekTo(pos: Long) { forward("seek:" + (pos / 1000.0)) }
-            override fun onPlayFromMediaId(mediaId: String?, extras: android.os.Bundle?) { forward("play") }
-        })
+        val ms = narraSession(this)
         ms.isActive = true
-        session = ms
-        autoMediaSession = ms
         sessionToken = ms.sessionToken
-    }
-
-    private fun forward(action: String) {
-        val handler = (if (carOwnsMedia) carMediaHandler else null) ?: mediaActionHandler
-        if (handler != null) {
-            handler(action)
-        } else {
-            // ブラウザがまだ起きていない時は前面に出してから再生を受け付ける
-            try {
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {}
-        }
     }
 
     override fun onGetRoot(
@@ -4263,13 +4269,5 @@ class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
                 )
             )
         )
-    }
-
-    override fun onDestroy() {
-        if (autoMediaSession === session) autoMediaSession = null
-        session?.isActive = false
-        session?.release()
-        session = null
-        super.onDestroy()
     }
 }

@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -31,6 +32,7 @@ import android.widget.FrameLayout
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SessionInfo
@@ -73,7 +75,6 @@ object CarBrowserBridge {
 }
 
 private const val TAG = "NarraCar"
-private const val TEST_PAGE = "file:///android_asset/cartest.html"
 private const val STOP_MPS = 0.5f
 private const val PARK_HOLD_MS = 30_000L
 private const val SPEED_STALE_MS = 5_000L
@@ -120,6 +121,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var message = ""
     private var playing = false
     private var desktop = false
+    private var lastScrollAt = 0L
     private var seenPhoneDesktop = false
     private var desktopScript: ScriptHandler? = null
 
@@ -156,6 +158,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 if (speedRegistered) runCatching {
                     carContext.getCarService(CarHardwareManager::class.java).carInfo.removeSpeedListener(speedListener)
                 }
+                // 車載画面で出した再生中の通知を片付ける
+                if (carOwnsPlayback()) runCatching { carContext.stopService(Intent(carContext, PlaybackService::class.java)) }
                 setCarMediaHandler(null)
                 runCatching { mediaBrowser?.disconnect() }
                 releaseDisplay()
@@ -300,8 +304,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     }
 
     private fun startUrl(): String {
-        // テストモードでは、すぐ確認できるように内蔵テストページから始める
-        if (testMode()) return TEST_PAGE
         val s = Prefs.loadSession()
         val url = CarBrowserBridge.phoneUrl?.takeIf { it.startsWith("http") }
             ?: s?.first?.getOrNull(s.second)?.takeIf { it.startsWith("http") }
@@ -341,7 +343,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(
                     wv,
-                    "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.addEventListener('visibilitychange',e=>e.stopImmediatePropagation(),true);",
+                    "history.scrollRestoration='manual';Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.addEventListener('visibilitychange',e=>e.stopImmediatePropagation(),true);",
                     setOf("*")
                 )
             }
@@ -466,11 +468,27 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             if (url != null) pageHost = FilterEngine.hostOf(url.lowercase())
         }
 
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (url != null) showTop(url)
+        }
+
         override fun onPageFinished(view: WebView, url: String?) {
             val host = pageHost ?: return
             if (!Prefs.adBlock || Prefs.isSiteAllowed(host)) return
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) return
             AdBlocker.cosmeticJs(host)?.let { view.evaluateJavascript(it, null) }
+        }
+    }
+
+    /** ページを開いた直後は先頭を表示する(サイトが後から位置を動かすので、何回か戻す) */
+    private fun showTop(url: String) {
+        if (url.contains('#')) return
+        val started = SystemClock.elapsedRealtime()
+        if (started - lastScrollAt < 2000) return   // 利用者がスクロール中は動かさない
+        for (delay in longArrayOf(100, 800, 2000)) {
+            handler.postDelayed({
+                if (lastScrollAt < started) web?.evaluateJavascript("window.scrollTo(0,0)", null)
+            }, delay)
         }
     }
 
@@ -484,6 +502,30 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             e.source = InputDevice.SOURCE_TOUCHSCREEN
             target.dispatchTouchEvent(e)
             e.recycle()
+        }
+        // 入力欄をタップしたら、車の文字入力画面を自動で開く
+        if (fullView == null) handler.postDelayed({ openKeyboardIfInput(x, y) }, 500)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openKeyboardIfInput(x: Float, y: Float) {
+        val wv = web ?: return
+        if (!allowed || screenManager.top !== this) return
+        val scale = wv.scale.takeIf { it > 0f } ?: 1f
+        wv.evaluateJavascript(
+            "(function(x,y){function ed(e){return !!e&&(e.isContentEditable||e.tagName==='TEXTAREA'||" +
+                "(e.tagName==='INPUT'&&!/^(button|submit|checkbox|radio|range|file|image|reset|color|hidden)$/i.test(e.type)))}" +
+                "var e=document.elementFromPoint(x,y);while(e&&e.shadowRoot){var n=e.shadowRoot.elementFromPoint(x,y);if(!n||n===e)break;e=n}" +
+                "while(e&&!ed(e))e=e.parentElement;" +
+                "if(!e){var a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;" +
+                "if(ed(a)&&a!==window.__narraInput)e=a}" +
+                "if(!e)return null;window.__narraInput=e;e.focus();return e.placeholder||e.getAttribute('aria-label')||''})" +
+                "(${x / scale},${y / scale})"
+        ) { r ->
+            if (r != null && r != "null" && screenManager.top === this) {
+                val hint = r.trim('"').ifBlank { "入力する文字" }
+                screenManager.push(CarInputScreen(carContext, hint) { typeText(it) })
+            }
         }
     }
 
@@ -504,6 +546,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     fun scrollPage(dx: Float, dy: Float) {
         if (!allowed) return
         val wv = web ?: return
+        lastScrollAt = SystemClock.elapsedRealtime()
         val scale = wv.scale.takeIf { it > 0f } ?: 1f
         wv.evaluateJavascript(
             "(function(x,y){var e=document.elementFromPoint(innerWidth/2,innerHeight/2);" +
@@ -543,17 +586,25 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         )
     }
 
-    /** ページで選んでいる入力欄に文字を入れて、Enter を送る */
+    /** 直前にタップした入力欄に文字を入れて、本物の Enter キーを送る */
     fun typeText(text: String) {
-        web?.evaluateJavascript(
-            "(function(t){var e=document.activeElement;if(!e)return;" +
+        val wv = web ?: return
+        wv.evaluateJavascript(
+            "(function(v){var e=window.__narraInput;if(!e||!e.isConnected)e=document.activeElement;if(!e)return false;e.focus();" +
                 "if(e.tagName==='INPUT'||e.tagName==='TEXTAREA'){var p=e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype;" +
-                "Object.getOwnPropertyDescriptor(p,'value').set.call(e,t)}else if(e.isContentEditable){e.textContent=t}else return;" +
-                "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));" +
-                "var o={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true};" +
-                "if(e.dispatchEvent(new KeyboardEvent('keydown',o))&&e.form){e.form.requestSubmit?e.form.requestSubmit():e.form.submit()}" +
-                "e.dispatchEvent(new KeyboardEvent('keyup',o))})(${JSONObject.quote(text)})", null
-        )
+                "Object.getOwnPropertyDescriptor(p,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));" +
+                "e.dispatchEvent(new Event('change',{bubbles:true}))}" +
+                "else if(e.isContentEditable){document.execCommand('selectAll');document.execCommand('insertText',false,v)}" +
+                "else return false;return true})(${JSONObject.quote(text)})"
+        ) { r ->
+            if (r == "true") {
+                wv.requestFocus()
+                wv.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                wv.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            } else {
+                CarToast.makeText(carContext, "先に画面の入力欄をタップしてください", CarToast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun toggleDesktop() {
@@ -583,11 +634,15 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         ) { r ->
             val o = runCatching { JSONObject(r) }.getOrNull()
             val now = o?.optBoolean("on") == true
-            reportCarMedia(now, o?.optString("t") ?: "", o?.optString("a") ?: "", o?.optLong("p") ?: 0L, o?.optLong("d") ?: 0L)
+            reportCarMedia(carContext, now, o?.optString("t") ?: "", o?.optString("a") ?: "", o?.optLong("p") ?: 0L, o?.optLong("d") ?: 0L)
             if (now != playing) {
                 playing = now
                 // 車載で音が出始めたら、スマホ側の再生は止める(二重に鳴らないように)
-                if (now) pausePhoneMedia()
+                if (now) {
+                    pausePhoneMedia()
+                    runCatching { carContext.startForegroundService(Intent(carContext, PlaybackService::class.java)) }
+                        .onFailure { Log.w(TAG, "再生中の通知を出せません: $it") }
+                }
                 invalidate()
             }
         }
@@ -643,8 +698,6 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             .build()
         return NavigationTemplate.Builder().setActionStrip(strip).setMapActionStrip(mapStrip).build()
     }
-
-    val testPage: String get() = TEST_PAGE
 }
 
 private fun listLimit(ctx: CarContext): Int = try {
@@ -667,7 +720,9 @@ private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScre
             row("URL・検索を入力") {
                 screenManager.push(CarInputScreen(carContext, "URL または検索語") { browser.openInput(it) })
             },
-            row("テスト動画を再生(内蔵)") { browser.load(browser.testPage); screenManager.popToRoot() },
+            row(if (browser.isDesktop()) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") {
+                browser.toggleDesktop(); screenManager.popToRoot()
+            },
             row("ページの入力欄に文字を入れる") {
                 screenManager.push(CarInputScreen(carContext, "先に画面の入力欄をタップ") { browser.typeText(it) })
             },
@@ -676,10 +731,7 @@ private class CarMenuScreen(ctx: CarContext, private val browser: CarBrowserScre
                 screenManager.popToRoot()
             },
             row("ブックマーク") { screenManager.push(CarBookmarkScreen(carContext, browser)) },
-            row("再読み込み") { browser.reload(); screenManager.popToRoot() },
-            row(if (browser.isDesktop()) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") {
-                browser.toggleDesktop(); screenManager.popToRoot()
-            }
+            row("再読み込み") { browser.reload(); screenManager.popToRoot() }
         )
         return listTemplate("メニュー", rows.take(listLimit(carContext)), "項目がありません")
     }
