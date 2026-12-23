@@ -4218,16 +4218,20 @@ private const val MEDIA_PREV_JS =
 class PlaybackService : android.app.Service() {
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val ch = android.app.NotificationChannel("playback", "再生中", android.app.NotificationManager.IMPORTANCE_LOW)
-        getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(ch)
-        val n = android.app.Notification.Builder(this, "playback")
-            .setSmallIcon(android.R.drawable.stat_sys_headset)
-            .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true)
-            .setStyle(android.app.Notification.MediaStyle().setMediaSession(narraSession(this).sessionToken))
-            .build()
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            android.app.NotificationChannel(MEDIA_CHANNEL, "再生中", android.app.NotificationManager.IMPORTANCE_LOW)
+        )
+        // すでに出ている再生の通知があれば、それをそのまま使う
+        val n = nm?.activeNotifications?.firstOrNull { it.id == MEDIA_NOTIF_ID }?.notification
+            ?: android.app.Notification.Builder(this, MEDIA_CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_headset)
+                .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true)
+                .setStyle(android.app.Notification.MediaStyle().setMediaSession(narraSession(this).sessionToken))
+                .build()
         if (android.os.Build.VERSION.SDK_INT >= 29)
-            startForeground(9103, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        else startForeground(9103, n)
+            startForeground(MEDIA_NOTIF_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        else startForeground(MEDIA_NOTIF_ID, n)
         return START_STICKY
     }
 }
@@ -4242,11 +4246,15 @@ class AutoMediaBrowserService : android.service.media.MediaBrowserService() {
         val ms = narraSession(this)
         ms.isActive = true
         sessionToken = ms.sessionToken
+        android.util.Log.i("NarraMedia", "media service created")
     }
 
     override fun onGetRoot(
         clientPackageName: String, clientUid: Int, rootHints: android.os.Bundle?
-    ): BrowserRoot = BrowserRoot("root", null)
+    ): BrowserRoot {
+        android.util.Log.i("NarraMedia", "media browser connected: $clientPackageName")
+        return BrowserRoot("root", null)
+    }
 
     override fun onLoadChildren(
         parentId: String,

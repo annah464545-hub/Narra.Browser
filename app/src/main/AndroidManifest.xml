@@ -32,9 +32,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.APP_BROWSER" />
-                <!-- Android Auto 停車中アプリ(ブラウザ)として車載画面に出す宣言。
-                     Android Auto の車載画面への表示は下の CarBrowserService が行う -->
-                <category android:name="android.intent.category.CAR_LAUNCHER" />
             </intent-filter>
             <!-- 既定のブラウザとして選べるようにする -->
             <intent-filter>
@@ -72,7 +69,12 @@
              これが無いとテストモードのON/OFFだけでは車側に何も出ない -->
         <meta-data android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <service android:name=".AutoMediaBrowserService" android:exported="true">
+        <service
+            android:name=".AutoMediaBrowserService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Narra.Browser">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
