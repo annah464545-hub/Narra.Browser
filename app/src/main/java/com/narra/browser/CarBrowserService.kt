@@ -122,6 +122,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var playing = false
     private var desktop = false
     private var lastScrollAt = 0L
+    private var cssFull = false
     private var seenPhoneDesktop = false
     private var desktopScript: ScriptHandler? = null
 
@@ -367,6 +368,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 fullView = view
                 fullCallback = callback
                 r.addView(view, match())
+                invalidate()
             }
 
             override fun onHideCustomView() { hideFull() }
@@ -380,6 +382,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         (v.parent as? ViewGroup)?.removeView(v)
         fullCallback?.onCustomViewHidden()
         fullCallback = null
+        invalidate()
     }
 
     /** スマホで開いているタブの PC版表示の設定 */
@@ -636,13 +639,18 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             "(function(){var a=[].slice.call(document.querySelectorAll('video,audio'));" +
                 "var m=a.filter(function(x){return !x.paused&&!x.ended&&!x.muted})[0];" +
                 "var on=!!m;if(m)window.__narraCarEl=m;else m=window.__narraCarEl;" +
-                "if(!m||!m.isConnected)return null;" +
+                "if(!m||!m.isConnected)return {fs:!!window.__narraFs};" +
                 "var d=(navigator.mediaSession&&navigator.mediaSession.metadata)||{};" +
-                "return {on:on,t:d.title||document.title||'',a:d.artist||''," +
+                "return {fs:!!window.__narraFs,on:on,t:d.title||document.title||'',a:d.artist||''," +
                 "p:Math.round((m.currentTime||0)*1000),d:isFinite(m.duration)?Math.round(m.duration*1000):0}})()"
         ) { r ->
             val o = runCatching { JSONObject(r) }.getOrNull()
             val now = o?.optBoolean("on") == true
+            val fs = o?.optBoolean("fs") == true
+            if (fs != cssFull) {
+                cssFull = fs
+                invalidate()
+            }
             reportCarMedia(carContext, now, o?.optString("t") ?: "", o?.optString("a") ?: "", o?.optLong("p") ?: 0L, o?.optLong("d") ?: 0L)
             if (now != playing) {
                 playing = now
@@ -664,10 +672,10 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private fun toggleFullscreen() {
         if (fullView != null) { hideFull(); return }
         web?.evaluateJavascript(
-            "(function(){if(window.__narraFs){window.__narraFs();return}" +
+            "(function(){if(window.__narraFs){window.__narraFs();return false}" +
                 "var el=null,best=0;[].forEach.call(document.querySelectorAll('video,iframe'),function(e){" +
                 "var r=e.getBoundingClientRect();if(r.width*r.height>best){best=r.width*r.height;el=e}});" +
-                "if(!el)return;var saved=[];function set(e,c){saved.push([e,e.getAttribute('style')]);e.style.cssText+=';'+c}" +
+                "if(!el)return false;var saved=[];function set(e,c){saved.push([e,e.getAttribute('style')]);e.style.cssText+=';'+c}" +
                 "set(el,'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;" +
                 "max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;" +
                 "object-fit:contain!important;z-index:2147483647!important;background:#000!important');" +
@@ -675,7 +683,17 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 "set(p,'transform:none!important;filter:none!important;perspective:none!important;contain:none!important;" +
                 "will-change:auto!important;z-index:2147483647!important;overflow:visible!important');" +
                 "window.__narraFs=function(){saved.forEach(function(s){if(s[1]===null)s[0].removeAttribute('style');" +
-                "else s[0].setAttribute('style',s[1])});delete window.__narraFs}})()", null
+                "else s[0].setAttribute('style',s[1])});delete window.__narraFs};return true})()"
+        ) { r ->
+            cssFull = r == "true"
+            invalidate()
+        }
+    }
+
+    private fun seekBy(seconds: Int) {
+        web?.evaluateJavascript(
+            "(function(s){var m=window.__narraCarEl&&window.__narraCarEl.isConnected?window.__narraCarEl:document.querySelector('video,audio');" +
+                "if(m)m.currentTime=Math.max(0,m.currentTime+s)})($seconds)", null
         )
     }
 
@@ -699,10 +717,18 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             .addAction(action(R.drawable.ic_car_menu) { screenManager.push(CarMenuScreen(carContext, this)) })
             .build()
         // PAN を入れると、対応する車ではドラッグ・ピンチ操作が届く
+        // 全画面の間はスクロールが要らないので、10秒戻し/送りにする
+        val full = fullView != null || cssFull
         val mapStrip = ActionStrip.Builder()
             .addAction(Action.PAN)
-            .addAction(action(R.drawable.ic_car_up) { scrollPage(0f, -displaySize.second * 0.6f) })
-            .addAction(action(R.drawable.ic_car_down) { scrollPage(0f, displaySize.second * 0.6f) })
+            .addAction(
+                if (full) action(R.drawable.ic_car_replay10) { seekBy(-10) }
+                else action(R.drawable.ic_car_up) { scrollPage(0f, -displaySize.second * 0.6f) }
+            )
+            .addAction(
+                if (full) action(R.drawable.ic_car_forward10) { seekBy(10) }
+                else action(R.drawable.ic_car_down) { scrollPage(0f, displaySize.second * 0.6f) }
+            )
             .addAction(action(R.drawable.ic_car_home) { load(Prefs.homepage) })
             .build()
         return NavigationTemplate.Builder().setActionStrip(strip).setMapActionStrip(mapStrip).build()
