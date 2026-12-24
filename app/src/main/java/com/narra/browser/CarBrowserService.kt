@@ -126,6 +126,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var seenPhoneDesktop = false
     private var desktopScript: ScriptHandler? = null
     private var layoutScript: ScriptHandler? = null
+    private var playerScript: ScriptHandler? = null
+    private var spView: SpotifyPlayerView? = null
 
     @Volatile private var pageHost: String? = null
 
@@ -295,6 +297,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
 
     private fun releaseDisplay() {
         hideFull()
+        hideSpotifyPlayer()
         (web?.parent as? ViewGroup)?.removeView(web)
         runCatching { presentation?.dismiss() }
         runCatching { display?.release() }
@@ -371,6 +374,16 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
                 wv.settings, if (Prefs.hideRequestedWith) emptySet() else setOf("*")
             )
         }
+        val full = Regex("Chrome/([0-9.]+)").find(WebSettings.getDefaultUserAgent(carContext))?.groupValues?.get(1) ?: "131.0.0.0"
+        wv.addJavascriptInterface(
+            NarraNetBridge(wv, { desktop }, { pcUa(full) }, { full }, { pageHost }), "NarraNet"
+        )
+        wv.addJavascriptInterface(
+            SpotifyPlayerBridge({ json -> onSpotifyState(json) }, { showSpotifyPlayer() }), "NarraSpPlayer"
+        )
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
+            WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*"))
+        }
         applyUa(wv)
         wv.webViewClient = CarWebClient()
         wv.webChromeClient = object : WebChromeClient() {
@@ -430,7 +443,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         val full = Regex("Chrome/([0-9.]+)").find(def)?.groupValues?.get(1) ?: "131.0.0.0"
         val major = full.substringBefore('.')
         wv.settings.userAgentString =
-            if (desktop) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$full Safari/537.36"
+            if (desktop) pcUa(full)
             else def.replace("; wv", "").replace(" Version/4.0", "")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
             val md = UserAgentMetadata.Builder()
@@ -449,8 +462,11 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         desktopScript = null
         layoutScript?.remove()
         layoutScript = null
+        playerScript?.remove()
+        playerScript = null
         if (desktop && Prefs.spotifyLayout && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
             layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(1024), SpotifyLayout.ORIGINS)
+            playerScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)
         }
         if (desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
             // 車の画面は小さいので、PC版の画面幅は 1024px にする(スマホ側は 1280px)
@@ -460,9 +476,47 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         }
     }
 
+    private fun pcUa(full: String) =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$full Safari/537.36"
+
+    // ---------------- Spotify の再生専用画面(スマホ側と同じ部品) ----------------
+    private fun showSpotifyPlayer() {
+        val r = root ?: return
+        if (!allowed || spView != null) return
+        val v = SpotifyPlayerView(r.context, { name, arg -> spotifyCommand(name, arg) }, { hideSpotifyPlayer() })
+        spView = v
+        r.addView(v, match())
+        spotifyCommand("active", 1.0)
+    }
+
+    private fun hideSpotifyPlayer() {
+        val v = spView ?: return
+        spView = null
+        spotifyCommand("active", 0.0)
+        (v.parent as? ViewGroup)?.removeView(v)
+    }
+
+    private fun spotifyCommand(name: String, arg: Double) {
+        val a = if (arg.isNaN()) "null" else arg.toString()
+        web?.evaluateJavascript("window.__narraSp&&window.__narraSp.cmd('$name',$a)", null)
+    }
+
+    private fun onSpotifyState(json: String) {
+        // 消音・画面点灯・広告隠しの通知はスマホ側専用なので、再生情報だけを画面に反映する
+        if (json.startsWith("{\"skipMute\"") || json.startsWith("{\"keepOn\"") || json.startsWith("{\"adMask\"")) return
+        spView?.update(json)
+    }
+
     private inner class CarWebClient : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val scheme = request.url.scheme
+            // Spotify の広告の音声は、スマホ側と同じく無音に差し替える
+            if (Prefs.spotifyAdMode != 0 && !request.isForMainFrame) {
+                val ph = pageHost
+                if (ph != null && (ph == "spotify.com" || ph.endsWith(".spotify.com"))) {
+                    runCatching { SpotifyAdSilence.intercept(request) }.getOrNull()?.let { return it }
+                }
+            }
             if (!Prefs.adBlock || request.isForMainFrame || (scheme != "http" && scheme != "https")) return null
             val host = pageHost
             if (Prefs.isSiteAllowed(host)) return null
@@ -593,6 +647,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     // ---------------- メニューから使う操作 ----------------
     fun load(url: String) {
         hideFull()
+        hideSpotifyPlayer()
         val wv = web ?: return
         pageHost = FilterEngine.hostOf(url.lowercase())
         wv.loadUrl(url)
@@ -733,7 +788,8 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         }
         val strip = ActionStrip.Builder()
             .addAction(action(R.drawable.ic_car_back) {
-                if (fullView != null) hideFull() else web?.let { if (it.canGoBack()) it.goBack() }
+                if (spView != null) hideSpotifyPlayer()
+                else if (fullView != null) hideFull() else web?.let { if (it.canGoBack()) it.goBack() }
             })
             .addAction(action(if (playing) R.drawable.ic_car_pause else R.drawable.ic_car_play) { togglePlay() })
             .addAction(action(R.drawable.ic_car_fullscreen) { toggleFullscreen() })
