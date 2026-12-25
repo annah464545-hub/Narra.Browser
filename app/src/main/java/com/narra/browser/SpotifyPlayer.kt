@@ -95,7 +95,7 @@ try{
     var pp=T('control-button-playpause'), rp=T('control-button-repeat'), sh=shuffleBtn(), lk=likeBtn();
     var rc=rp?rp.getAttribute('aria-checked'):'false';
     return {
-      ok:!!(title||img), t:txt(title), a:txt(by), c:img?(img.currentSrc||img.src||''):'', ad:!!window.__narraAdNow,
+      ok:!!(title||img), h:(function(){var l=title&&(title.closest('a')||title.querySelector('a'));return l?(l.getAttribute('href')||''):''})(), t:txt(title), a:txt(by), c:img?(img.currentSrc||img.src||''):'', ad:!!window.__narraAdNow,
       pl:/一時停止|pause/i.test(lab(pp)),
       pos:txt(T('playback-position')), dur:txt(T('playback-duration')), f:frac(),
       sh:sh?(sh.getAttribute('aria-checked')==='true' || /無効|disable/i.test(lab(sh))):false,
@@ -526,16 +526,14 @@ class SpotifyPlayerView(
         val liked = o.optBoolean("lk", false)
         likeBtn.text = if (liked) "♥" else "♡"
         likeBtn.setTextColor(if (liked) green else grey)
-        // ページの下のバーは 64px/300px の画像なので、同じ絵の 640px 版に置き換える
         val c = o.optString("c")
-            .replace("ab67616d00004851", "ab67616d0000b273")
-            .replace("ab67616d00001e02", "ab67616d0000b273")
+        val link = o.optString("h")
         if (o.optBoolean("ad", false)) {
             // 広告のあいだは、広告の画像を出さずに、黒くしておく
             if (coverUrl != "ad") { coverUrl = "ad"; cover.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK)) }
         } else if (c.isNotEmpty() && c != coverUrl) {
             coverUrl = c
-            loadCover(c)
+            loadCover(c, link)
         }
     }
 
@@ -546,17 +544,45 @@ class SpotifyPlayerView(
         return v.setIcon(list, o.optString("v", "0 0 16 16"), o.optInt("e", 0) == 1)
     }
 
-    private fun loadCover(url: String) {
+    /**
+     * 下のバーの画像は小さい(64px など)ので、大きい版を読む。
+     * URL の置き換えで大きくならない時は、曲やアルバムのリンクから画像を問い合わせる。
+     */
+    private fun loadCover(url: String, link: String) {
         Thread {
-            try {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 10000
-                conn.readTimeout = 10000
-                conn.setRequestProperty("User-Agent", Http.UA)
-                val bmp = try { conn.inputStream.use { BitmapFactory.decodeStream(it) } } finally { conn.disconnect() }
-                if (bmp != null) main.post { if (url == coverUrl) cover.setImageBitmap(bmp) }
-            } catch (_: Exception) { }
+            var bmp = fetchImage(largeImageUrl(url))
+            if (bmp == null || bmp.width < 250) {
+                val found = lookupThumbnail(link)?.let { fetchImage(largeImageUrl(it)) ?: fetchImage(it) }
+                if (found != null && found.width > (bmp?.width ?: 0)) bmp = found
+            }
+            val result = bmp ?: fetchImage(url)
+            android.util.Log.i("NarraMedia", "cover ${url.substringAfter("//").take(60)} -> ${result?.width}x${result?.height}")
+            if (result != null) main.post { if (url == coverUrl) cover.setImageBitmap(result) }
         }.start()
+    }
+
+    /** Spotify の画像URLは、途中の8文字が大きさを表す(…b273=640px) */
+    private fun largeImageUrl(url: String): String =
+        url.replace(Regex("(/image/ab67616d)[0-9a-f]{8}"), "$1" + "0000b273")
+            .replace(Regex("(/image/ab676161)[0-9a-f]{8}"), "$1" + "0000e5eb")
+
+    private fun download(url: String): ByteArray? = try {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        conn.setRequestProperty("User-Agent", Http.UA)
+        try {
+            if (conn.responseCode == 200) conn.inputStream.use { it.readBytes() } else null
+        } finally { conn.disconnect() }
+    } catch (_: Exception) { null }
+
+    private fun fetchImage(url: String) =
+        download(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    private fun lookupThumbnail(link: String): String? {
+        val path = Regex("/(track|album|episode|show|playlist|artist)/[A-Za-z0-9]+").find(link)?.value ?: return null
+        val body = download("https://open.spotify.com/oembed?url=https://open.spotify.com$path") ?: return null
+        return runCatching { JSONObject(String(body)).optString("thumbnail_url") }.getOrNull()?.takeIf { it.startsWith("https://") }
     }
 }
 

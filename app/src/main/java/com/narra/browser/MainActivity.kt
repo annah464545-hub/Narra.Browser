@@ -727,6 +727,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun mediaKey(action: String) {
+        // 車載画面が再生を始めた時: Spotify の一時停止ボタンは押さない。スマホ側のボタンは
+        // 「別のデバイス(車載)で再生中」の曲を操作するため、車載側の再生が止まってしまう
+        if (action == "pauseLocal") {
+            userPaused = true; wantPlaying = false; fgPauseClearScheduled = false; updatePipAutoEnter(false)
+            resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
+            val js = "window.__narraKeep=0;[].slice.call(document.querySelectorAll('video,audio'))" +
+                ".concat(window.__narraMediaEls||[]).forEach(function(m){if(!m.paused)m.pause()})"
+            (tabs.mapNotNull { it.webView } + listOfNotNull(spWebView)).distinct().forEach { it.evaluateJavascript(js, null) }
+            return
+        }
         if (action == "pause") {
             userPaused = true; wantPlaying = false; fgPauseClearScheduled = false; updatePipAutoEnter(false)
             resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
@@ -4199,7 +4209,7 @@ internal fun carMediaJs(action: String): String {
 }
 
 /** 車載画面で音が出始めた時に、スマホ側の再生を止める */
-internal fun pausePhoneMedia() { mediaActionHandler?.invoke("pause") }
+internal fun pausePhoneMedia() { mediaActionHandler?.invoke("pauseLocal") }
 
 class MediaActionReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: android.content.Context, intent: Intent) {

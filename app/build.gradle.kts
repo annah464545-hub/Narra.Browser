@@ -11,8 +11,8 @@ android {
         applicationId = "com.narra.browser"
         minSdk = 29
         targetSdk = 35
-        versionCode = 282
-        versionName = "v1.9.27"
+        versionCode = 283
+        versionName = "v1.9.28"
     }
 
     signingConfigs {
