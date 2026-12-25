@@ -75,6 +75,33 @@ object CarBrowserBridge {
 }
 
 private const val TAG = "NarraCar"
+
+/** 車の画面向けに、Spotify の下の操作バーを高くし、ボタンとシークバーを大きくする */
+private const val CAR_SPOTIFY_BAR_JS = """
+(function(){
+  if(window.top!==window) return;
+  var css='[data-testid="now-playing-bar"]{height:100px !important;}'+
+    '.Root__top-container{bottom:calc(var(--narra-tab-h) + 36px) !important;}'+
+    '.narra-mid{width:300px !important;min-width:300px !important;}'+
+    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:12px !important;}'+
+    '.narra-mid button{min-width:48px !important;min-height:48px !important;}'+
+    '.narra-mid button svg{width:28px !important;height:28px !important;}'+
+    '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}';
+  setInterval(function(){
+    var root=document.documentElement; if(!root) return;
+    var s=document.getElementById('narra-car-css');
+    if(!s){ s=document.createElement('style'); s.id='narra-car-css'; s.textContent=css; }
+    if(root.lastElementChild!==s) root.appendChild(s);
+    // 「別のデバイスで再生中」の緑の帯は、高さを取らないように隠す
+    var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
+    var w=bar.getBoundingClientRect().width;
+    [].forEach.call(bar.querySelectorAll('div'),function(e){
+      var c=getComputedStyle(e).backgroundColor;
+      if(/rgb\((30, 215, 96|29, 185, 84)\)/.test(c) && e.getBoundingClientRect().width>w*0.6) e.style.setProperty('display','none','important');
+    });
+  },1000);
+})();
+"""
 private const val STOP_MPS = 0.5f
 private const val PARK_HOLD_MS = 30_000L
 private const val SPEED_STALE_MS = 5_000L
@@ -128,6 +155,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var layoutScript: ScriptHandler? = null
     private var playerScript: ScriptHandler? = null
     private var spView: SpotifyPlayerView? = null
+    private var barScript: ScriptHandler? = null
 
     @Volatile private var pageHost: String? = null
 
@@ -464,9 +492,12 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         layoutScript = null
         playerScript?.remove()
         playerScript = null
+        barScript?.remove()
+        barScript = null
         if (desktop && Prefs.spotifyLayout && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
             layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(1024), SpotifyLayout.ORIGINS)
             playerScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)
+            barScript = WebViewCompat.addDocumentStartJavaScript(wv, CAR_SPOTIFY_BAR_JS, SpotifyLayout.ORIGINS)
         }
         if (desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
             // 車の画面は小さいので、PC版の画面幅は 1024px にする(スマホ側は 1280px)
@@ -483,7 +514,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private fun showSpotifyPlayer() {
         val r = root ?: return
         if (!allowed || spView != null) return
-        val v = SpotifyPlayerView(r.context, { name, arg -> spotifyCommand(name, arg) }, { hideSpotifyPlayer() })
+        val v = SpotifyPlayerView(r.context, { name, arg -> spotifyCommand(name, arg) }, { hideSpotifyPlayer() }, wide = true)
         spView = v
         r.addView(v, match())
         spotifyCommand("active", 1.0)
@@ -499,6 +530,11 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private fun spotifyCommand(name: String, arg: Double) {
         val a = if (arg.isNaN()) "null" else arg.toString()
         web?.evaluateJavascript("window.__narraSp&&window.__narraSp.cmd('$name',$a)", null)
+        // シークは再生要素にも直接指示する(10秒送りと同じ方法)
+        if (name == "seek") web?.evaluateJavascript(
+            "(function(f){var m=window.__narraCarEl||(window.__narraMediaEls||[])[0];" +
+                "if(m&&isFinite(m.duration)&&m.duration>40)m.currentTime=m.duration*f})($a)", null
+        )
     }
 
     private fun onSpotifyState(json: String) {
@@ -575,6 +611,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     override fun onClick(x: Float, y: Float) {
         if (!allowed) return
         val target = presentation?.window?.decorView ?: return
+        if (spView?.seekAt(x, y) == true) return
         val now = SystemClock.uptimeMillis()
         for ((action, time) in listOf(MotionEvent.ACTION_DOWN to now, MotionEvent.ACTION_UP to now + 50)) {
             val e = MotionEvent.obtain(now, time, action, x, y, 0)

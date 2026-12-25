@@ -251,6 +251,8 @@ class SpotifyPlayerView(
     context: Context,
     private val command: (String, Double) -> Unit,
     private val onClose: () -> Unit,
+    /** true: 車の画面向けに、ジャケットを左・操作を右に並べる */
+    private val wide: Boolean = false,
 ) : FrameLayout(context) {
 
     private val green = 0xFF1DB954.toInt()
@@ -319,7 +321,22 @@ class SpotifyPlayerView(
         cover.scaleType = ImageView.ScaleType.CENTER_CROP
         cover.background = context.roundedBg(0xFF282828.toInt(), 10)
         cover.clipToOutline = true
-        col.addView(cover, LinearLayout.LayoutParams(context.dp(260), context.dp(260)).apply { topMargin = context.dp(8) })
+        // 横長の時は「ジャケット | 曲名・シーク・操作」の2列にする
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val panel = if (wide) LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        } else col
+        fun gap(n: Int) = context.dp(if (wide) n / 4 else n)
+        if (wide) {
+            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            row.addView(cover, LinearLayout.LayoutParams(context.dp(200), context.dp(200)).apply { rightMargin = context.dp(24) })
+            row.addView(panel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        } else {
+            col.addView(cover, LinearLayout.LayoutParams(context.dp(260), context.dp(260)).apply { topMargin = context.dp(8) })
+        }
 
         titleTv.tv.setTextColor(Color.WHITE)
         titleTv.tv.textSize = 21f
@@ -338,7 +355,7 @@ class SpotifyPlayerView(
         names.addView(artistTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         info.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         info.addView(likeBtn, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
-        col.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(20) })
+        panel.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap(20) })
 
         seek.max = 1000
         seek.progressTintList = ColorStateList.valueOf(Color.WHITE)
@@ -352,7 +369,7 @@ class SpotifyPlayerView(
                 command("seek", (s?.progress ?: 0) / 1000.0)
             }
         })
-        col.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        panel.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap(12) })
 
         val times = LinearLayout(context)
         times.orientation = LinearLayout.HORIZONTAL
@@ -360,7 +377,7 @@ class SpotifyPlayerView(
         times.addView(posTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         durTv.gravity = Gravity.END
         times.addView(durTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        col.addView(times, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(4); rightMargin = context.dp(4) })
+        panel.addView(times, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = context.dp(4); rightMargin = context.dp(4) })
 
         playBtn.text = "▶\uFE0E"
         playBtn.setTextColor(Color.BLACK)
@@ -373,7 +390,7 @@ class SpotifyPlayerView(
         for (b in listOf(shuffleBtn, prevBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
         controls.addView(playBtn, LinearLayout.LayoutParams(context.dp(64), context.dp(64)).apply { leftMargin = context.dp(4); rightMargin = context.dp(4) })
         for (b in listOf(nextBtn, repeatBtn)) controls.addView(b, LinearLayout.LayoutParams(0, context.dp(56), 1f))
-        col.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        panel.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap(12) })
 
         // 歌詞・プレイリスト(次に再生)のボタン。絵だけを表示する。押すと再生画面を閉じて、裏のページ側で表示する
         fun roundBtn(icon: PathIconView, fb: TextView, fbText: String, desc: String, cmd: String): FrameLayout {
@@ -397,7 +414,7 @@ class SpotifyPlayerView(
         extra.gravity = Gravity.CENTER
         extra.addView(roundBtn(lyricsIcon, lyricsFb, "♪", "歌詞", "lyrics"), LinearLayout.LayoutParams(context.dp(56), context.dp(56)).apply { rightMargin = context.dp(18) })
         extra.addView(roundBtn(queueIcon, queueFb, "≡", "プレイリスト", "queue"), LinearLayout.LayoutParams(context.dp(56), context.dp(56)).apply { leftMargin = context.dp(18) })
-        col.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(24) })
+        panel.addView(extra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap(24) })
 
         shuffleBtn.setOnClickListener { command("shuffle", Double.NaN) }
         prevBtn.setOnClickListener { command("prev", Double.NaN) }
@@ -415,13 +432,28 @@ class SpotifyPlayerView(
     /** 画面の幅に合わせて、ジャケットの大きさを決める */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val side = minOf(w - context.dp(48), (h * 0.42f).toInt()).coerceAtLeast(context.dp(120))
+        val side = (if (wide) minOf((w * 0.4f).toInt(), h - context.dp(80)) else minOf(w - context.dp(48), (h * 0.42f).toInt()))
+            .coerceAtLeast(context.dp(120))
         val lp = cover.layoutParams
         if (lp != null && (lp.width != side || lp.height != side)) {
             lp.width = side
             lp.height = side
             cover.layoutParams = lp
         }
+    }
+
+    /** 車載用: タップした位置がシークバーなら、その位置へ移動する(車の画面はドラッグできない) */
+    fun seekAt(x: Float, y: Float): Boolean {
+        val at = IntArray(2)
+        seek.getLocationInWindow(at)
+        val slack = context.dp(12)
+        val left = at[0] + seek.paddingLeft
+        val width = seek.width - seek.paddingLeft - seek.paddingRight
+        if (width <= 0 || y < at[1] - slack || y > at[1] + seek.height + slack || x < at[0] || x > at[0] + seek.width) return false
+        val f = ((x - left) / width).coerceIn(0f, 1f)
+        seek.progress = (f * 1000).toInt()
+        command("seek", f.toDouble())
+        return true
     }
 
     private fun symbolButton(label: String, size: Float): TextView {
