@@ -1,5 +1,21 @@
 package com.narra.browser
 
+/** 下の操作バーに出る「別のデバイスで再生中」の緑の帯(潰れて線になる)を隠す */
+private const val HIDE_CONNECT_JS = """
+;(function(){
+  if(window.top!==window || window.__narraNoConnect) return;
+  window.__narraNoConnect=1;
+  setInterval(function(){
+    var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
+    var w=bar.getBoundingClientRect().width;
+    [].forEach.call(bar.querySelectorAll('div'),function(e){
+      var c=getComputedStyle(e).backgroundColor;
+      if(/rgb\((30, 215, 96|29, 185, 84)\)/.test(c) && e.getBoundingClientRect().width>w*0.6) e.style.setProperty('display','none','important');
+    });
+  },500);
+})();
+"""
+
 /**
  * Spotify の PC 表示のページを、スマホ向けのレイアウトに作り替えるスクリプト(実験的)。
  *  - 画面の幅(CSS ピクセル)を、PC 表示の 1280 ではなく、設定した値にする(小さいほど文字が大きくなる)
@@ -14,7 +30,7 @@ object SpotifyLayout {
     val ORIGINS = setOf("https://open.spotify.com")
     val WIDTHS = intArrayOf(480, 600, 800, 1024)
 
-    fun js(width: Int): String = JS.replace("@@WIDTH@@", width.coerceIn(360, 1280).toString())
+    fun js(width: Int): String = JS.replace("@@WIDTH@@", width.coerceIn(360, 1280).toString()) + HIDE_CONNECT_JS
 
     // JavaScript は 64KB を超えると Kotlin がコンパイルできないため、いくつかに分けて、実行時につなげる
     private val JS: String = arrayOf(

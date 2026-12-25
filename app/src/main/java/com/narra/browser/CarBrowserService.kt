@@ -86,19 +86,24 @@ private const val CAR_SPOTIFY_BAR_JS = """
     '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:12px !important;}'+
     '.narra-mid button{min-width:48px !important;min-height:48px !important;}'+
     '.narra-mid button svg{width:28px !important;height:28px !important;}'+
-    '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}';
+    '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}'+
+    '[data-testid="now-playing-bar"] [data-testid="context-item-link"]{font-size:23px !important;line-height:30px !important;}'+
+    '[data-testid="now-playing-bar"] [data-testid="now-playing-widget-v2-byline"],[data-testid="now-playing-bar"] [data-testid="now-playing-widget-v2-byline"] *,[data-testid="now-playing-bar"] [data-testid="context-item-info-artist"]{font-size:19px !important;line-height:26px !important;}'+
+    '#narra-pv{bottom:calc(var(--narra-tab-h) + 112px) !important;}'+
+    '#narra-pvbar{flex:0 0 76px !important;font-size:26px !important;gap:18px !important;}'+
+    '#narra-pvbar button{font-size:26px !important;padding:12px 24px !important;background:#333 !important;border-radius:30px !important;}'+
+    '#narra-pvbody .ly{font-size:36px !important;}'+
+    '#narra-pvbody .msg{font-size:24px !important;}'+
+    '#narra-pvbody h3{font-size:24px !important;}'+
+    '#narra-pvbody .qr{padding:12px 0 !important;gap:18px !important;}'+
+    '#narra-pvbody .qr img{width:76px !important;height:76px !important;}'+
+    '#narra-pvbody .qr .t{font-size:28px !important;}'+
+    '#narra-pvbody .qr .s{font-size:22px !important;}';
   setInterval(function(){
     var root=document.documentElement; if(!root) return;
     var s=document.getElementById('narra-car-css');
     if(!s){ s=document.createElement('style'); s.id='narra-car-css'; s.textContent=css; }
     if(root.lastElementChild!==s) root.appendChild(s);
-    // 「別のデバイスで再生中」の緑の帯は、高さを取らないように隠す
-    var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
-    var w=bar.getBoundingClientRect().width;
-    [].forEach.call(bar.querySelectorAll('div'),function(e){
-      var c=getComputedStyle(e).backgroundColor;
-      if(/rgb\((30, 215, 96|29, 185, 84)\)/.test(c) && e.getBoundingClientRect().width>w*0.6) e.style.setProperty('display','none','important');
-    });
   },1000);
 })();
 """

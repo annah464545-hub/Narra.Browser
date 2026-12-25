@@ -290,6 +290,7 @@ class SpotifyPlayerView(
     private var coverUrl = ""
 
     init {
+        isForceDarkAllowed = false
         setBackgroundColor(0xFF121212.toInt())
         val col = LinearLayout(context)
         col.orientation = LinearLayout.VERTICAL
@@ -525,7 +526,10 @@ class SpotifyPlayerView(
         val liked = o.optBoolean("lk", false)
         likeBtn.text = if (liked) "♥" else "♡"
         likeBtn.setTextColor(if (liked) green else grey)
+        // ページの下のバーは 64px/300px の画像なので、同じ絵の 640px 版に置き換える
         val c = o.optString("c")
+            .replace("ab67616d00004851", "ab67616d0000b273")
+            .replace("ab67616d00001e02", "ab67616d0000b273")
         if (o.optBoolean("ad", false)) {
             // 広告のあいだは、広告の画像を出さずに、黒くしておく
             if (coverUrl != "ad") { coverUrl = "ad"; cover.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK)) }
