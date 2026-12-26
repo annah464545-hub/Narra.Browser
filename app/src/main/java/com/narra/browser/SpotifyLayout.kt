@@ -1101,6 +1101,53 @@ try{
     }
   }
   window.__narraFav=favToggle;
+  var rowBusy=false;
+  // 行のメニュー(見えない状態で開く)から「お気に入りの曲から削除」を選ぶ
+  function rowUnlike(row){
+    if(rowBusy) return;
+    rowBusy=true; ctxClose(); ctxPicking=true;
+    var root=document.documentElement; root.classList.add('narra-ctx-on');
+    var r=row.getBoundingClientRect(), tries=0, opened=false;
+    function done(){ rowBusy=false; ctxPicking=false; if(!ctxOpen) root.classList.remove('narra-ctx-on'); }
+    function open(){
+      row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,clientX:r.left+Math.min(60,r.width/2),clientY:r.top+r.height/2}));
+    }
+    open();
+    (function step(){
+      try{
+        var ms=visMenus();
+        for(var i=0;i<ms.length;i++){
+          var its=menuItemsOf(ms[i]); if(its.length) opened=true;
+          for(var j=0;j<its.length;j++){
+            if(/お気に入り.*削除|Remove from (your )?Liked/i.test(itemLabel(its[j]))){
+              fireMouse(its[j],'mouseover'); fireMouse(its[j],'mousedown'); fireMouse(its[j],'mouseup'); fireMouse(its[j],'click');
+              log('一覧の曲をお気に入りから削除');
+              setTimeout(done,500); return;
+            }
+          }
+        }
+        if(tries===3 && !opened){
+          var more=row.querySelector('[data-testid="more-button"]'); if(more) more.click();
+        }
+      }catch(e){ log('お気に入りの削除でエラー '+e); }
+      if(++tries<10){ setTimeout(step,250); return; }
+      // 項目が見つからない時は、行のメニューを大きな窓で出して、自分で選べるようにする
+      log('お気に入りの削除の項目が見つかりません');
+      ctxSuppress=0; rowBusy=false; ctxPicking=false; root.classList.remove('narra-ctx-on');
+    })();
+  }
+  document.addEventListener('click',function(e){
+    try{
+      var t=e.target; if(!t || !t.closest) return;
+      var bt=t.closest('button'); if(!bt || bt.getAttribute('data-testid')==='more-button') return;
+      var row=bt.closest('[data-testid="tracklist-row"]'); if(!row) return;
+      var lab=bt.getAttribute('aria-label')||'';
+      var saved=bt.getAttribute('aria-checked')==='true' || /プレイリストに追加|Add to playlist/i.test(lab);
+      if(!saved) return;   // 未登録の＋は、そのまま押す(お気に入りに入る)
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      rowUnlike(row);
+    }catch(x){}
+  },true);
   document.addEventListener('click',function(e){
     try{
       if(favPass) return;
