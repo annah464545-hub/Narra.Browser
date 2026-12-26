@@ -90,9 +90,13 @@ private const val CAR_SPOTIFY_BAR_JS = """
     '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:6px !important;}'+
     '.narra-mid button{min-width:36px !important;min-height:36px !important;}'+
     '.narra-mid button svg{width:20px !important;height:20px !important;}'+
-    '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}'+
+    '#narra-prog{height:4px !important;bottom:0 !important;border-radius:2px !important;}'+
     'html body [data-testid="entityTitle"] h1{font-size:24px !important;line-height:1.25 !important;}'+
-    '#narra-car-fav{position:absolute;top:0;height:56px;width:36px;padding:0;border:0;background:transparent;font-size:22px;line-height:56px;text-align:center;z-index:6;cursor:pointer;}'+
+    '#narra-car-fav{position:absolute;top:0;height:56px;width:36px;padding:0;border:0;background:transparent;z-index:6;cursor:pointer;}'+
+    '#narra-car-fav::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;box-sizing:border-box;border:2px solid #ccc;border-radius:50%;transform:translate(-50%,-50%);}'+
+    '#narra-car-fav::before{content:"";position:absolute;left:50%;top:50%;width:6px;height:10px;box-sizing:border-box;border:solid #ccc;border-width:0 2px 2px 0;transform:translate(-50%,-62%) rotate(45deg);z-index:1;}'+
+    '#narra-car-fav.on::after{background:#1ed760;border-color:#1ed760;}'+
+    '#narra-car-fav.on::before{border-color:#000;}'+
     '#narra-car-title{position:absolute;top:0;height:56px;line-height:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
     '#narra-car-title b{font-size:19px;font-weight:700;}'+
     '#narra-car-title span{font-size:16px;color:#ccc;white-space:pre;}'+
@@ -141,9 +145,7 @@ private const val CAR_SPOTIFY_BAR_JS = """
     var br=bar.getBoundingClientRect(), artRight=img.getBoundingClientRect().right-br.left;
     fav.style.display='block';
     fav.style.left=(artRight+6)+'px';
-    var mark=liked?'\u2665':'\u2661';
-    if(fav.textContent!==mark) fav.textContent=mark;
-    fav.style.color=liked?'#1ed760':'#ddd';
+    fav.classList.toggle('on',liked);
     var left=artRight+46;
     box.style.display='block';
     box.style.left=left+'px';

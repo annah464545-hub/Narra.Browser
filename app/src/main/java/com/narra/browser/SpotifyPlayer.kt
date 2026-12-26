@@ -282,7 +282,7 @@ class SpotifyPlayerView(
     private val playBtn = TextView(context)
     private val nextBtn = symbolButton("⏭\uFE0E", 28f)
     private val repeatBtn = PathIconView(context, 24, REPEAT_PATHS)
-    private val likeBtn = symbolButton("♡", 28f)
+    private val likeBtn = LikeMark(context)
     private val lyricsIcon = PathIconView(context, 24, emptyList())
     private val queueIcon = PathIconView(context, 24, emptyList())
     private val lyricsFb = TextView(context)
@@ -525,8 +525,7 @@ class SpotifyPlayerView(
         shuffleBtn.setActive(o.optBoolean("sh", false))
         repeatBtn.setActive(o.optInt("rp", 0) != 0)
         val liked = o.optBoolean("lk", false)
-        likeBtn.text = if (liked) "♥" else "♡"
-        likeBtn.setTextColor(if (liked) green else grey)
+        likeBtn.liked = liked
         val c = o.optString("c")
         val link = o.optString("h")
         if (o.optBoolean("ad", false)) {
@@ -587,6 +586,35 @@ class SpotifyPlayerView(
     }
 }
 
+
+/** お気に入りの印(丸の中にチェック)。登録済みは緑の塗りつぶし、未登録は灰色の枠 */
+class LikeMark(context: Context) : View(context) {
+    var liked = false
+        set(v) {
+            if (field == v) return
+            field = v
+            invalidate()
+        }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    init { isClickable = true }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val d = resources.displayMetrics.density
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = 12f * d
+        paint.style = if (liked) android.graphics.Paint.Style.FILL else android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = 2f * d
+        paint.color = if (liked) 0xFF1ED760.toInt() else 0xFFB3B3B3.toInt()
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = 2.4f * d
+        if (liked) paint.color = 0xFF000000.toInt()
+        canvas.drawLine(cx - 5.5f * d, cy + 0.5f * d, cx - 1.5f * d, cy + 4.5f * d, paint)
+        canvas.drawLine(cx - 1.5f * d, cy + 4.5f * d, cx + 6f * d, cy - 3.5f * d, paint)
+    }
+}
 
 /**
  * SVG の path(Spotify 本体のボタンの絵)をそのまま描く部品。
