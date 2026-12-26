@@ -1,5 +1,74 @@
 package com.narra.browser
 
+/** 曲ページの大きな題名を2行までにし、下のバーの長い曲名は左へ流しきってから最初に戻す */
+private const val TITLE_JS = """
+;(function(){
+  if(window.top!==window || window.__narraTitle) return;
+  window.__narraTitle=1;
+  var css='[data-testid="entityTitle"] h1{font-size:36px !important;line-height:1.25 !important;display:-webkit-box !important;-webkit-box-orient:vertical !important;-webkit-line-clamp:2 !important;overflow:hidden !important;white-space:normal !important;}';
+  var items={};
+  function clipOf(el,bar){
+    var p=el, found=el.parentElement;
+    while(p && p!==bar){
+      var s=getComputedStyle(p);
+      if(s.overflowX==='hidden'){ found=p; break; }
+      p=p.parentElement;
+    }
+    if(found.querySelector('button,img')) found=el;
+    return found;
+  }
+  function drop(key){
+    var it=items[key]; if(!it) return;
+    if(it.clip) it.clip.style.removeProperty('visibility');
+    it.box.remove(); delete items[key];
+  }
+  function one(bar,key,el){
+    var it=items[key];
+    if(!el){ drop(key); return; }
+    if(it && (it.box.parentNode!==bar || !it.clip.contains(el))){ drop(key); it=null; }
+    var clip=it?it.clip:clipOf(el,bar);
+    var r=clip.getBoundingClientRect(), br=bar.getBoundingClientRect();
+    if(r.width<20){ drop(key); return; }
+    if(!it){
+      var box=document.createElement('div'), sp=document.createElement('span');
+      box.style.cssText='position:absolute;overflow:hidden;white-space:nowrap;pointer-events:none;z-index:4;';
+      sp.style.display='inline-block';
+      box.appendChild(sp); bar.appendChild(box);
+      var cs=getComputedStyle(el);
+      sp.style.font=cs.font; sp.style.color=cs.color;
+      it=items[key]={box:box,sp:sp,clip:clip,sig:'',anim:null};
+    }
+    clip.style.setProperty('visibility','hidden','important');
+    it.box.style.left=(r.left-br.left)+'px'; it.box.style.top=(r.top-br.top)+'px';
+    it.box.style.width=r.width+'px'; it.box.style.height=r.height+'px'; it.box.style.lineHeight=r.height+'px';
+    var text=el.textContent, sig=text+'|'+Math.round(r.width);
+    if(sig===it.sig) return;
+    it.sig=sig;
+    if(it.anim){ it.anim.cancel(); it.anim=null; }
+    it.sp.textContent=text;
+    var w=it.sp.offsetWidth;
+    if(w<=r.width+1 || !it.sp.animate) return;
+    var hold=1500, move=w/40*1000, total=hold+move+500;
+    it.anim=it.sp.animate([
+      {transform:'translateX(0)',offset:0},
+      {transform:'translateX(0)',offset:hold/total},
+      {transform:'translateX(-'+w+'px)',offset:(hold+move)/total},
+      {transform:'translateX(-'+w+'px)',offset:1}
+    ],{duration:total,iterations:Infinity});
+  }
+  setInterval(function(){
+    if(window.__narraCar) return;   // 車載画面は専用の表示を使う
+    var root=document.documentElement; if(!root) return;
+    if(!document.getElementById('narra-title-css')){
+      var st=document.createElement('style'); st.id='narra-title-css'; st.textContent=css; root.appendChild(st);
+    }
+    var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
+    one(bar,'title',bar.querySelector('[data-testid="context-item-link"]'));
+    one(bar,'artist',bar.querySelector('[data-testid="now-playing-widget-v2-byline"]')||bar.querySelector('[data-testid="context-item-info-artist"]'));
+  },500);
+})();
+"""
+
 /** 下の操作バーに出る「別のデバイスで再生中」の緑の帯(潰れて線になる)を隠す */
 private const val HIDE_CONNECT_JS = """
 ;(function(){
@@ -30,7 +99,7 @@ object SpotifyLayout {
     val ORIGINS = setOf("https://open.spotify.com")
     val WIDTHS = intArrayOf(480, 600, 800, 1024)
 
-    fun js(width: Int): String = JS.replace("@@WIDTH@@", width.coerceIn(360, 1280).toString()) + HIDE_CONNECT_JS
+    fun js(width: Int): String = JS.replace("@@WIDTH@@", width.coerceIn(360, 1280).toString()) + HIDE_CONNECT_JS + TITLE_JS
 
     // JavaScript は 64KB を超えると Kotlin がコンパイルできないため、いくつかに分けて、実行時につなげる
     private val JS: String = arrayOf(
@@ -985,11 +1054,12 @@ try{
   //  ・削除: 本体のキー操作(Alt+Shift+B)で切り替える。効かなかったときだけ、ボタンを押す
   function favBtn(){
     var w=document.querySelector('[data-testid^="now-playing-widget"]'); if(!w) return null;
+    var c=w.querySelector('button[aria-checked]'); if(c) return c;
     var bs=w.querySelectorAll('button');
-    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite/i.test(bs[i].getAttribute('aria-label')||'')) return bs[i]; }
+    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite|プレイリストに追加|add to playlist/i.test(bs[i].getAttribute('aria-label')||'')) return bs[i]; }
     return null;
   }
-  function favLiked(b){ return !!b && /削除|remove|解除/i.test(b.getAttribute('aria-label')||''); }
+  function favLiked(b){ return !!b && (b.getAttribute('aria-checked')==='true' || /削除|remove|解除|プレイリストに追加|add to playlist/i.test(b.getAttribute('aria-label')||'')); }
   var favBusy=false, favPass=false;
   function favKey(t){
     try{

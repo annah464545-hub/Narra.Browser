@@ -80,28 +80,33 @@ private const val TAG = "NarraCar"
 private const val CAR_SPOTIFY_BAR_JS = """
 (function(){
   if(window.top!==window) return;
-  var css='[data-testid="now-playing-bar"]{height:84px !important;}'+
-    '.Root__top-container{bottom:calc(var(--narra-tab-h) + 20px) !important;}'+
-    '.narra-mid{width:264px !important;min-width:264px !important;}'+
-    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:8px !important;}'+
-    '.narra-mid button{min-width:42px !important;min-height:42px !important;}'+
-    '.narra-mid button svg{width:24px !important;height:24px !important;}'+
+  window.__narraCar=1;
+  // 共通のレイアウトは横向きだと幅を約1.9倍に広げるので、車載では幅を固定する(小さいほど大きく表示)
+  window.__narraViewportWidth=960;
+  window.__narraVpW=function(){ return 960; };
+  var css='[data-testid="now-playing-bar"]{height:64px !important;}'+
+    '.Root__top-container{bottom:calc(var(--narra-tab-h) + 8px) !important;}'+
+    '.narra-mid{width:212px !important;min-width:212px !important;}'+
+    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:6px !important;}'+
+    '.narra-mid button{min-width:36px !important;min-height:36px !important;}'+
+    '.narra-mid button svg{width:20px !important;height:20px !important;}'+
     '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}'+
-    '#narra-car-fav{position:absolute;top:0;height:76px;width:52px;padding:0;border:0;background:transparent;font-size:38px;line-height:76px;text-align:center;z-index:6;cursor:pointer;}'+
-    '#narra-car-title{position:absolute;top:0;height:76px;line-height:76px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
-    '#narra-car-title b{font-size:30px;font-weight:700;}'+
-    '#narra-car-title span{font-size:24px;color:#ccc;white-space:pre;}'+
-    '[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-link"],[data-testid="now-playing-bar"] .narra-left [data-testid="now-playing-widget-v2-byline"],[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-info-artist"],[data-testid="now-playing-bar"] .narra-left button[aria-label*="お気に入り"]{visibility:hidden !important;}'+
-    '#narra-pv{bottom:calc(var(--narra-tab-h) + 92px) !important;}'+
-    '#narra-pvbar{flex:0 0 60px !important;font-size:21px !important;gap:14px !important;}'+
-    '#narra-pvbar button{font-size:21px !important;padding:8px 18px !important;background:#333 !important;border-radius:30px !important;}'+
-    '#narra-pvbody .ly{font-size:29px !important;}'+
-    '#narra-pvbody .msg{font-size:20px !important;}'+
-    '#narra-pvbody h3{font-size:20px !important;}'+
+    'html body [data-testid="entityTitle"] h1{font-size:24px !important;line-height:1.25 !important;}'+
+    '#narra-car-fav{position:absolute;top:0;height:56px;width:36px;padding:0;border:0;background:transparent;font-size:22px;line-height:56px;text-align:center;z-index:6;cursor:pointer;}'+
+    '#narra-car-title{position:absolute;top:0;height:56px;line-height:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
+    '#narra-car-title b{font-size:19px;font-weight:700;}'+
+    '#narra-car-title span{font-size:16px;color:#ccc;white-space:pre;}'+
+    '[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-link"],[data-testid="now-playing-bar"] .narra-left [data-testid="now-playing-widget-v2-byline"],[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-info-artist"],[data-testid="now-playing-bar"] [data-testid^="now-playing-widget"] button:not([data-testid="cover-art-button"]){visibility:hidden !important;}'+
+    '#narra-pv{bottom:calc(var(--narra-tab-h) + 72px) !important;}'+
+    '#narra-pvbar{flex:0 0 52px !important;font-size:17px !important;gap:14px !important;}'+
+    '#narra-pvbar button{font-size:17px !important;padding:6px 14px !important;background:#333 !important;border-radius:30px !important;}'+
+    '#narra-pvbody .ly{font-size:24px !important;}'+
+    '#narra-pvbody .msg{font-size:17px !important;}'+
+    '#narra-pvbody h3{font-size:17px !important;}'+
     '#narra-pvbody .qr{padding:12px 0 !important;gap:18px !important;}'+
-    '#narra-pvbody .qr img{width:60px !important;height:60px !important;}'+
-    '#narra-pvbody .qr .t{font-size:23px !important;}'+
-    '#narra-pvbody .qr .s{font-size:18px !important;}';
+    '#narra-pvbody .qr img{width:48px !important;height:48px !important;}'+
+    '#narra-pvbody .qr .t{font-size:19px !important;}'+
+    '#narra-pvbody .qr .s{font-size:15px !important;}';
   function oneLine(){
     var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
     var t=bar.querySelector('[data-testid="context-item-link"]');
@@ -123,9 +128,9 @@ private const val CAR_SPOTIFY_BAR_JS = """
     }
     var liked=false, w=bar.querySelector('[data-testid^="now-playing-widget"]');
     if(w) [].some.call(w.querySelectorAll('button'),function(x){
-      var l=x.getAttribute('aria-label')||'';
-      if(!/お気に入り|ライブラリ|liked|library|favorite/i.test(l)) return false;
-      liked=/削除|remove|解除/i.test(l); return true;
+      var l=x.getAttribute('aria-label')||'', c=x.getAttribute('aria-checked');
+      if(c===null && !/お気に入り|ライブラリ|liked|library|favorite|プレイリストに追加|add to playlist/i.test(l)) return false;
+      liked=c==='true' || /削除|remove|解除|プレイリストに追加|add to playlist/i.test(l); return true;
     });
     if(!box||box.parentNode!==bar){
       if(box) box.remove();
@@ -139,7 +144,7 @@ private const val CAR_SPOTIFY_BAR_JS = """
     var mark=liked?'\u2665':'\u2661';
     if(fav.textContent!==mark) fav.textContent=mark;
     fav.style.color=liked?'#1ed760':'#ddd';
-    var left=artRight+64;
+    var left=artRight+46;
     box.style.display='block';
     box.style.left=left+'px';
     box.style.width=Math.max(0, mid.getBoundingClientRect().left-br.left-left-8)+'px';
@@ -549,7 +554,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         barScript?.remove()
         barScript = null
         if (desktop && Prefs.spotifyLayout && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
-            layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(800), SpotifyLayout.ORIGINS)
+            layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(600), SpotifyLayout.ORIGINS)
             playerScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)
             barScript = WebViewCompat.addDocumentStartJavaScript(wv, CAR_SPOTIFY_BAR_JS, SpotifyLayout.ORIGINS)
         }

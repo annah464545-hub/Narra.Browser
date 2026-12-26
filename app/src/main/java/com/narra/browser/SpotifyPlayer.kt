@@ -53,8 +53,9 @@ try{
   }
   function likeBtn(){
     var w=q('[data-testid^="now-playing-widget"]'); if(!w) return null;
+    var c=w.querySelector('button[aria-checked]'); if(c) return c;
     var bs=w.querySelectorAll('button');
-    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite/i.test(lab(bs[i]))) return bs[i]; }
+    for(var i=0;i<bs.length;i++){ if(/お気に入り|ライブラリ|liked|library|favorite|プレイリストに追加|add to playlist/i.test(lab(bs[i]))) return bs[i]; }
     return null;
   }
   function lyricsBtn(){
@@ -100,7 +101,7 @@ try{
       pos:txt(T('playback-position')), dur:txt(T('playback-duration')), f:frac(),
       sh:sh?(sh.getAttribute('aria-checked')==='true' || /無効|disable/i.test(lab(sh))):false,
       rp:rc==='true'?1:(rc==='mixed'?2:0),
-      lk:lk?/削除|remove|解除/i.test(lab(lk)):false,
+      lk:lk?(lk.getAttribute('aria-checked')==='true' || /削除|remove|解除|プレイリストに追加|add to playlist/i.test(lab(lk))):false,
       shI:icon(sh), rpI:icon(rp), lyI:icon(lyricsBtn()), quI:icon(queueBtn())
     };
   }
