@@ -610,9 +610,14 @@ class LikeMark(context: Context) : View(context) {
         canvas.drawCircle(cx, cy, r, paint)
         paint.style = android.graphics.Paint.Style.STROKE
         paint.strokeWidth = 2.4f * d
-        if (liked) paint.color = 0xFF000000.toInt()
-        canvas.drawLine(cx - 5.5f * d, cy + 0.5f * d, cx - 1.5f * d, cy + 4.5f * d, paint)
-        canvas.drawLine(cx - 1.5f * d, cy + 4.5f * d, cx + 6f * d, cy - 3.5f * d, paint)
+        if (liked) {
+            paint.color = 0xFF000000.toInt()
+            canvas.drawLine(cx - 5.5f * d, cy + 0.5f * d, cx - 1.5f * d, cy + 4.5f * d, paint)
+            canvas.drawLine(cx - 1.5f * d, cy + 4.5f * d, cx + 6f * d, cy - 3.5f * d, paint)
+        } else {
+            canvas.drawLine(cx - 6f * d, cy, cx + 6f * d, cy, paint)
+            canvas.drawLine(cx, cy - 6f * d, cx, cy + 6f * d, paint)
+        }
     }
 }
 

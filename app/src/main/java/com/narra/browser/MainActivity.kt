@@ -962,11 +962,60 @@ class MainActivity : ComponentActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            if (isInPictureInPictureMode) column.setPadding(0, 0, 0, 0) else column.setPadding(b.left, b.top, b.right, b.bottom)
+            // 横画面は、下のジェスチャー線の余白を3分の1にする(キーボード表示中はそのまま)
+            val bottomPad = if (isLandscape() && !insets.isVisible(WindowInsetsCompat.Type.ime())) b.bottom / 3 else b.bottom
+            if (isInPictureInPictureMode) column.setPadding(0, 0, 0, 0) else column.setPadding(b.left, b.top, b.right, bottomPad)
             // キーボードが出ている間は、下の「戻る/進む/ホーム…」のバーを隠して、表示を広くする
             bottom.visibility = if (isInPictureInPictureMode || insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
+        applyOrientation()
+    }
+
+    private fun isLandscape() =
+        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    /** 横画面では上下のバーを薄くして、ページの高さを広げる */
+    private fun applyOrientation() {
+        if (!::topBar.isInitialized || !::bottomBar.isInitialized) return
+        val land = isLandscape()
+        fun size(v: View, h: Int, w: Int? = null) {
+            val lp = v.layoutParams ?: return
+            lp.height = dp(h)
+            if (w != null) lp.width = dp(w)
+            v.layoutParams = lp
+        }
+        topBar.setPadding(dp(8), dp(if (land) 2 else 6), dp(4), dp(if (land) 2 else 6))
+        val urlFrame = topBar.getChildAt(0) as ViewGroup
+        size(urlFrame, if (land) 34 else 48)
+        (urlFrame.getChildAt(1) as? android.widget.TextView)?.textSize = if (land) 22f else 28f
+        for (i in 1 until topBar.childCount) size(topBar.getChildAt(i), if (land) 36 else 52, if (land) 44 else 52)
+        for (i in 0 until bottomBar.childCount) {
+            val v = bottomBar.getChildAt(i)
+            size(v, if (land) 38 else 56)
+            v.setPadding(v.paddingLeft, if (land) 0 else v.paddingTop, v.paddingRight, if (land) 0 else v.paddingBottom)
+            (v as? android.widget.TextView)?.let {
+                it.minHeight = 0; it.minimumHeight = 0
+                it.textSize = if (i == 0) (if (land) 18f else 22f) else (if (land) 22f else 28f)
+                it.gravity = Gravity.CENTER
+            }
+        }
+        fwdBtn.translationY = dp(if (land) 0 else 6).toFloat(); tabsBtn.translationY = dp(if (land) 0 else 6).toFloat()
+        applyStatusBar()
+    }
+
+    /** 横画面では通知領域を隠す(画面の上端から下へなぞると、一時的に表示される) */
+    private fun applyStatusBar() {
+        if (customView != null) return
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isLandscape()) c.hide(WindowInsetsCompat.Type.statusBars()) else c.show(WindowInsetsCompat.Type.statusBars())
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientation()
+        ViewCompat.requestApplyInsets(rootFrame)
     }
 
     // ------------------------------------------------------------------ 広告中の黒い四角
@@ -1373,6 +1422,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // タスク一覧から戻った時は focus 復帰でも解除+同期する (v1.8.86)
         if (hasFocus && !isInPictureInPictureMode) releaseKeepAndSync()
+        if (hasFocus && !isInPictureInPictureMode) applyStatusBar()
     }
 
     override fun onResume() {
@@ -1693,6 +1743,7 @@ class MainActivity : ComponentActivity() {
         customCallback?.onCustomViewHidden()
         customCallback = null
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        applyStatusBar()
     }
 
     // ------------------------------------------------------------------ Spotify のアプリ側再生画面

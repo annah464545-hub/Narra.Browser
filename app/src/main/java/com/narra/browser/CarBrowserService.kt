@@ -94,9 +94,10 @@ private const val CAR_SPOTIFY_BAR_JS = """
     'html body [data-testid="entityTitle"] h1{font-size:24px !important;line-height:1.25 !important;}'+
     '#narra-car-fav{position:absolute;top:0;height:56px;width:36px;padding:0;border:0;background:transparent;z-index:6;cursor:pointer;}'+
     '#narra-car-fav::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;box-sizing:border-box;border:2px solid #ccc;border-radius:50%;transform:translate(-50%,-50%);}'+
-    '#narra-car-fav::before{content:"";position:absolute;left:50%;top:50%;width:6px;height:10px;box-sizing:border-box;border:solid #ccc;border-width:0 2px 2px 0;transform:translate(-50%,-62%) rotate(45deg);z-index:1;}'+
+    '#narra-car-fav::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;box-sizing:border-box;background:linear-gradient(#ccc,#ccc) center/100% 2px no-repeat,linear-gradient(#ccc,#ccc) center/2px 100% no-repeat;transform:translate(-50%,-50%);z-index:1;}'+
     '#narra-car-fav.on::after{background:#1ed760;border-color:#1ed760;}'+
-    '#narra-car-fav.on::before{border-color:#000;}'+
+    '#narra-car-fav.on::before{width:6px;height:10px;background:none;border:solid #000;border-width:0 2px 2px 0;transform:translate(-50%,-62%) rotate(45deg);}'+
+    ':root{--narra-tab-h:56px !important;}'+
     '#narra-car-title{position:absolute;top:0;height:56px;line-height:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
     '#narra-car-title b{font-size:19px;font-weight:700;}'+
     '#narra-car-title span{font-size:16px;color:#ccc;white-space:pre;}'+
