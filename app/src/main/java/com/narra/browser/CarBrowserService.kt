@@ -80,41 +80,66 @@ private const val TAG = "NarraCar"
 private const val CAR_SPOTIFY_BAR_JS = """
 (function(){
   if(window.top!==window) return;
-  var css='[data-testid="now-playing-bar"]{height:100px !important;}'+
-    '.Root__top-container{bottom:calc(var(--narra-tab-h) + 36px) !important;}'+
-    '.narra-mid{width:300px !important;min-width:300px !important;}'+
-    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:12px !important;}'+
-    '.narra-mid button{min-width:48px !important;min-height:48px !important;}'+
-    '.narra-mid button svg{width:28px !important;height:28px !important;}'+
+  var css='[data-testid="now-playing-bar"]{height:84px !important;}'+
+    '.Root__top-container{bottom:calc(var(--narra-tab-h) + 20px) !important;}'+
+    '.narra-mid{width:264px !important;min-width:264px !important;}'+
+    '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{gap:8px !important;}'+
+    '.narra-mid button{min-width:42px !important;min-height:42px !important;}'+
+    '.narra-mid button svg{width:24px !important;height:24px !important;}'+
     '#narra-prog{height:8px !important;bottom:6px !important;border-radius:4px !important;}'+
-    '#narra-car-title{position:absolute;top:0;height:92px;line-height:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
-    '#narra-car-title b{font-size:36px;font-weight:700;}'+
-    '#narra-car-title span{font-size:30px;color:#ccc;white-space:pre;}'+
+    '#narra-car-fav{position:absolute;top:0;height:76px;width:52px;padding:0;border:0;background:transparent;font-size:38px;line-height:76px;text-align:center;z-index:6;cursor:pointer;}'+
+    '#narra-car-title{position:absolute;top:0;height:76px;line-height:76px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:5;color:#fff;}'+
+    '#narra-car-title b{font-size:30px;font-weight:700;}'+
+    '#narra-car-title span{font-size:24px;color:#ccc;white-space:pre;}'+
     '[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-link"],[data-testid="now-playing-bar"] .narra-left [data-testid="now-playing-widget-v2-byline"],[data-testid="now-playing-bar"] .narra-left [data-testid="context-item-info-artist"],[data-testid="now-playing-bar"] .narra-left button[aria-label*="お気に入り"]{visibility:hidden !important;}'+
-    '#narra-pv{bottom:calc(var(--narra-tab-h) + 112px) !important;}'+
-    '#narra-pvbar{flex:0 0 76px !important;font-size:26px !important;gap:18px !important;}'+
-    '#narra-pvbar button{font-size:26px !important;padding:12px 24px !important;background:#333 !important;border-radius:30px !important;}'+
-    '#narra-pvbody .ly{font-size:36px !important;}'+
-    '#narra-pvbody .msg{font-size:24px !important;}'+
-    '#narra-pvbody h3{font-size:24px !important;}'+
+    '#narra-pv{bottom:calc(var(--narra-tab-h) + 92px) !important;}'+
+    '#narra-pvbar{flex:0 0 60px !important;font-size:21px !important;gap:14px !important;}'+
+    '#narra-pvbar button{font-size:21px !important;padding:8px 18px !important;background:#333 !important;border-radius:30px !important;}'+
+    '#narra-pvbody .ly{font-size:29px !important;}'+
+    '#narra-pvbody .msg{font-size:20px !important;}'+
+    '#narra-pvbody h3{font-size:20px !important;}'+
     '#narra-pvbody .qr{padding:12px 0 !important;gap:18px !important;}'+
-    '#narra-pvbody .qr img{width:76px !important;height:76px !important;}'+
-    '#narra-pvbody .qr .t{font-size:28px !important;}'+
-    '#narra-pvbody .qr .s{font-size:22px !important;}';
+    '#narra-pvbody .qr img{width:60px !important;height:60px !important;}'+
+    '#narra-pvbody .qr .t{font-size:23px !important;}'+
+    '#narra-pvbody .qr .s{font-size:18px !important;}';
   function oneLine(){
     var bar=document.querySelector('[data-testid="now-playing-bar"]'); if(!bar) return;
     var t=bar.querySelector('[data-testid="context-item-link"]');
     var a=bar.querySelector('[data-testid="now-playing-widget-v2-byline"]')||bar.querySelector('[data-testid="context-item-info-artist"]');
     var img=bar.querySelector('[data-testid="cover-art-image"]'), mid=bar.querySelector('.narra-mid');
     var box=document.getElementById('narra-car-title');
-    if(!t||!img||!mid){ if(box) box.style.display='none'; return; }
+    var fav=document.getElementById('narra-car-fav');
+    if(!t||!img||!mid){ if(box) box.style.display='none'; if(fav) fav.style.display='none'; return; }
+    if(!fav||fav.parentNode!==bar){
+      if(fav) fav.remove();
+      fav=document.createElement('button'); fav.id='narra-car-fav'; fav.type='button';
+      fav.addEventListener('click',function(e){
+        e.preventDefault(); e.stopPropagation();
+        // 再生専用画面のハートと同じ操作(お気に入りの登録と解除だけ)
+        if(window.__narraSp) window.__narraSp.cmd('like',null);
+        setTimeout(oneLine,500);
+      });
+      bar.appendChild(fav);
+    }
+    var liked=false, w=bar.querySelector('[data-testid^="now-playing-widget"]');
+    if(w) [].some.call(w.querySelectorAll('button'),function(x){
+      var l=x.getAttribute('aria-label')||'';
+      if(!/お気に入り|ライブラリ|liked|library|favorite/i.test(l)) return false;
+      liked=/削除|remove|解除/i.test(l); return true;
+    });
     if(!box||box.parentNode!==bar){
       if(box) box.remove();
       box=document.createElement('div'); box.id='narra-car-title';
       box.appendChild(document.createElement('b')); box.appendChild(document.createElement('span'));
       bar.appendChild(box);
     }
-    var br=bar.getBoundingClientRect(), left=img.getBoundingClientRect().right-br.left+14;
+    var br=bar.getBoundingClientRect(), artRight=img.getBoundingClientRect().right-br.left;
+    fav.style.display='block';
+    fav.style.left=(artRight+6)+'px';
+    var mark=liked?'\u2665':'\u2661';
+    if(fav.textContent!==mark) fav.textContent=mark;
+    fav.style.color=liked?'#1ed760':'#ddd';
+    var left=artRight+64;
     box.style.display='block';
     box.style.left=left+'px';
     box.style.width=Math.max(0, mid.getBoundingClientRect().left-br.left-left-8)+'px';
@@ -524,7 +549,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         barScript?.remove()
         barScript = null
         if (desktop && Prefs.spotifyLayout && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
-            layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(1024), SpotifyLayout.ORIGINS)
+            layoutScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(800), SpotifyLayout.ORIGINS)
             playerScript = WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)
             barScript = WebViewCompat.addDocumentStartJavaScript(wv, CAR_SPOTIFY_BAR_JS, SpotifyLayout.ORIGINS)
         }
