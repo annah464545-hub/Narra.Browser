@@ -1001,6 +1001,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         fwdBtn.translationY = dp(if (land) 0 else 6).toFloat(); tabsBtn.translationY = dp(if (land) 0 else 6).toFloat()
+        // ⌂(3番目)と ☰(5番目)は、他のアイコンと下端がそろうように少し下げる
+        for (i in intArrayOf(2, 4)) bottomBar.getChildAt(i)?.translationY = dp(if (land) 0 else 4).toFloat()
         applyStatusBar()
     }
 

@@ -142,19 +142,19 @@ try{
     // 右パネル(歌詞・次に再生の元データ)は、見えないけれど描画はされている状態にする(隠すと歌詞が数行しか作られない)
     '#Desktop_PanelContainer_Id{display:block !important;position:fixed !important;left:0 !important;top:0 !important;width:360px !important;height:100vh !important;opacity:0 !important;pointer-events:none !important;z-index:-1 !important;}',
     // 画面全体を、見えている範囲(下のタブの上まで)に固定する。再生バーが必ず画面の下に出る
-    '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px)) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
+    '.Root__top-container{position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:calc(var(--narra-tab-h) + 0px) !important;height:auto !important;min-width:0 !important;grid-template-columns:0px minmax(0,1fr) 0px !important;}',
     // ミニプレーヤー(再生バー): 角を丸くして、曲情報と操作ボタンだけを一行に並べる
-    '[data-testid="now-playing-bar"]{position:fixed !important;left:6px !important;right:6px !important;top:auto !important;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 6px) !important;width:auto !important;min-width:0 !important;max-width:none !important;height:64px !important;min-height:0 !important;margin:0 !important;box-sizing:border-box !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;z-index:2147482000 !important;}',
+    '[data-testid="now-playing-bar"]{position:fixed !important;left:6px !important;right:6px !important;top:auto !important;bottom:calc(var(--narra-tab-h) + 0px + 6px) !important;width:auto !important;min-width:0 !important;max-width:none !important;height:64px !important;min-height:0 !important;margin:0 !important;box-sizing:border-box !important;border-radius:10px !important;background:#282828 !important;overflow:hidden !important;z-index:2147482000 !important;}',
     '.narra-row{display:flex !important;align-items:center !important;gap:6px !important;width:100% !important;max-width:none !important;height:100% !important;padding:0 8px !important;box-sizing:border-box !important;}',
     '.narra-left{flex:1 1 0 !important;min-width:0 !important;width:auto !important;max-width:none !important;overflow:hidden !important;}',
     '.narra-left [data-testid^="now-playing-widget"]{width:100% !important;max-width:none !important;min-width:0 !important;}',
     // 再生バーの「＋/✓」ボタンは、丸の中にチェックの印にする(押したときの動作は、お気に入りの追加・削除に置き換えてある)
     '.narra-left [data-testid^="now-playing-widget"] button[aria-checked],.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"],.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"],.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"],.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]{position:relative !important;width:30px !important;min-width:30px !important;height:32px !important;overflow:visible !important;}',
     '.narra-left [data-testid^="now-playing-widget"] button[aria-checked] > *,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"] > *,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"] > *,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"] > *,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"] > *{display:none !important;}',
-    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::after{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;box-sizing:border-box;border:2px solid #b3b3b3;border-radius:50%;transform:translate(-50%,-50%);}',
-    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;box-sizing:border-box;background:linear-gradient(#b3b3b3,#b3b3b3) center/100% 2px no-repeat,linear-gradient(#b3b3b3,#b3b3b3) center/2px 100% no-repeat;transform:translate(-50%,-50%);z-index:1;}',
+    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::after{content:"";position:absolute;left:50%;top:50%;width:17px;height:17px;box-sizing:border-box;border:2px solid #b3b3b3;border-radius:50%;transform:translate(-50%,-50%);}',
+    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="お気に入り"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Liked"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::before{content:"";position:absolute;left:50%;top:50%;width:9px;height:9px;box-sizing:border-box;background:linear-gradient(#b3b3b3,#b3b3b3) center/100% 2px no-repeat,linear-gradient(#b3b3b3,#b3b3b3) center/2px 100% no-repeat;transform:translate(-50%,-50%);z-index:1;}',
     '.narra-left [data-testid^="now-playing-widget"] button[aria-checked="true"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="削除"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Remove"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::after,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::after{background:#1ed760;border-color:#1ed760;}',
-    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked="true"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="削除"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Remove"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::before{width:5px;height:9px;background:none;border:solid #000;border-width:0 2px 2px 0;transform:translate(-50%,-62%) rotate(45deg);}',
+    '.narra-left [data-testid^="now-playing-widget"] button[aria-checked="true"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="削除"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Remove"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="プレイリストに追加"]::before,.narra-left [data-testid^="now-playing-widget"] button[aria-label*="Add to playlist"]::before{width:4px;height:8px;background:none;border:solid #000;border-width:0 2px 2px 0;transform:translate(-50%,-62%) rotate(45deg);}',
     '.narra-mid{flex:0 0 auto !important;width:176px !important;min-width:176px !important;max-width:none !important;}',
     '.narra-mid [data-testid="player-controls"],.narra-mid [data-testid="general-controls"]{width:100% !important;max-width:none !important;min-width:0 !important;display:flex !important;justify-content:center !important;align-items:center !important;gap:4px !important;}',
     '.narra-mid [data-testid="playback-position"],.narra-mid [data-testid="playback-duration"]{display:none !important;}',
@@ -163,7 +163,7 @@ try{
     '#narra-prog{position:absolute;left:10px;right:10px;bottom:3px;height:3px;background:#5a5a5a;border-radius:2px;pointer-events:auto;touch-action:none;}',
     '#narra-prog::after{content:"";position:absolute;left:-10px;right:-10px;top:-16px;bottom:-8px;}',
     '#narra-prog i{display:block;height:100%;width:0;background:#fff;border-radius:1px;}',
-    '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
+    '#narra-tabbar{position:fixed;left:0;right:0;bottom:0;height:calc(var(--narra-tab-h) + 0px);padding-bottom:0px;display:flex;background:#000;border-top:1px solid #282828;z-index:2147483000;font-family:system-ui,sans-serif;box-sizing:border-box;}',
     '#narra-tabbar button{flex:1;background:none;border:0;color:#b3b3b3;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;cursor:pointer;}',
     '#narra-tabbar button b{font-size:20px;font-weight:normal;line-height:1;}',
     '#narra-tabbar button svg{width:26px;height:26px;display:block;fill:currentColor;}',
@@ -176,7 +176,7 @@ try{
     '#narra-tabbar button.on .sr-a{display:block;}',
     '#narra-tabbar button.on .sr-i{display:none;}',
     '#narra-tabbar button.on{color:#fff;}',
-    '#narra-sheet{position:fixed;left:0;right:0;bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px));background:#181818;color:#fff;border-top:1px solid #333;z-index:2147483001;padding:12px 14px;display:none;font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box;}',
+    '#narra-sheet{position:fixed;left:0;right:0;bottom:calc(var(--narra-tab-h) + 0px);background:#181818;color:#fff;border-top:1px solid #333;z-index:2147483001;padding:12px 14px;display:none;font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box;}',
     '#narra-sheet .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}',
     '#narra-sheet button{background:#333;color:#fff;border:0;border-radius:18px;padding:8px 14px;font-size:13px;cursor:pointer;}',
     '#narra-sheet .st{color:#b3b3b3;margin-top:6px;font-size:12px;}',
@@ -190,7 +190,7 @@ try{
     '#narra-ctx{position:fixed;left:0;right:0;top:0;bottom:0;display:none;z-index:2147483400;font-family:system-ui,sans-serif;}',
     'html.narra-ctx-on #narra-ctx{display:block;}',
     '#narra-ctx .bd{position:absolute;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.5);}',
-    '#narra-ctx .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--narra-tab-h,0px) + env(safe-area-inset-bottom,0px) + 12px);max-height:72vh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#282828;border-radius:18px;box-shadow:0 8px 48px rgba(0,0,0,.75);padding:6px 0;}',
+    '#narra-ctx .sheet{position:absolute;left:10px;right:10px;bottom:calc(var(--narra-tab-h,0px) + 0px + 12px);max-height:72vh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#282828;border-radius:18px;box-shadow:0 8px 48px rgba(0,0,0,.75);padding:6px 0;}',
     '#narra-ctx .it{display:flex;align-items:center;min-height:60px;padding:0 22px;font-size:18px;color:#fff;border-bottom:1px solid rgba(255,255,255,.06);box-sizing:border-box;}',
     '#narra-ctx .it:last-child{border-bottom:0;}',
     '#narra-ctx .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
@@ -207,7 +207,7 @@ try{
     'main footer,footer{padding-bottom:96px !important;}',
     // ミニプレーヤーと下のタブの間の細い隙間を、黒で埋める
     '#narra-tabbar{box-shadow:0 -6px 0 0 #000;}',
-    '#narra-pv{position:fixed;left:0;right:0;top:var(--narra-top-h,0px);bottom:calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px);display:none;flex-direction:column;background:#121212;color:#fff;z-index:2147481000;font-family:system-ui,sans-serif;}',
+    '#narra-pv{position:fixed;left:0;right:0;top:var(--narra-top-h,0px);bottom:calc(var(--narra-tab-h) + 0px + 76px);display:none;flex-direction:column;background:#121212;color:#fff;z-index:2147481000;font-family:system-ui,sans-serif;}',
     'html.narra-pv-on #narra-pv{display:flex;}',
     '#narra-pvbar{flex:0 0 44px;display:flex;align-items:center;gap:10px;padding:0 10px;font-size:15px;border-bottom:1px solid #2a2a2a;box-sizing:border-box;}',
     '#narra-pvbar button{background:none;border:0;color:#fff;font-size:15px;padding:8px 6px;cursor:pointer;}',
@@ -1279,7 +1279,7 @@ try{
     for(var i=1;i<keys.length && box;i++) box=lca(box,keys[i]);
     if(!box || box===document.body || box===document.documentElement) return;
     put(box,'position','fixed'); put(box,'left','0'); put(box,'top','var(--narra-top-h,0px)'); put(box,'right','0');
-    put(box,'bottom',kbOn?'0px':'calc(var(--narra-tab-h) + env(safe-area-inset-bottom,0px) + 76px)');
+    put(box,'bottom',kbOn?'0px':'calc(var(--narra-tab-h) + 0px + 76px)');
     put(box,'width','auto'); put(box,'height','auto'); put(box,'min-width','0'); put(box,'max-width','none');
     put(box,'margin','0'); put(box,'display','grid'); put(box,'overflow','hidden');
     put(box,'grid-template-areas','none'); put(box,'grid-template-columns','minmax(0,1fr)');
