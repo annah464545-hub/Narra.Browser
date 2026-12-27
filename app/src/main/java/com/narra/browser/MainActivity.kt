@@ -475,6 +475,7 @@ class MainActivity : ComponentActivity() {
     private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
+    private var mediaIsVideo = false      // 小窓(PiP)は映像の再生中だけ
     // 再生を続けたい意思 (手動一時停止とは別に持つ)。背景で勝手に止まった時だけ自動再開する
     private var wantPlaying = false
     private var userPaused = false
@@ -541,8 +542,12 @@ class MainActivity : ComponentActivity() {
 
     inner class MediaBridge(private val owner: WebView) {
         @android.webkit.JavascriptInterface
-        fun state(playing: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
-            runOnUiThread { if (acceptMediaReport(owner, playing)) updateMediaControls(playing, title, artist, positionMs, durationMs) }
+        fun state(playing: Boolean, video: Boolean, title: String, artist: String, positionMs: Long, durationMs: Long) {
+            runOnUiThread {
+                if (!acceptMediaReport(owner, playing)) return@runOnUiThread
+                mediaIsVideo = video
+                updateMediaControls(playing, title, artist, positionMs, durationMs)
+            }
         }
     }
 
@@ -604,21 +609,22 @@ class MainActivity : ComponentActivity() {
             }
             wantPlaying = true; userPaused = false; resumeTries = 0
             lastPlayingAt = android.os.SystemClock.elapsedRealtime()
-            updatePipAutoEnter(true)
+            updatePipAutoEnter(mediaIsVideo)
         } else if (!appInBackground && !isInPictureInPictureMode) {
             ytPlayingSince = 0L
-            // 前面で止まっても即座に諦めない。ホーム移動や画面消灯の直前に
-            // 一時停止が先に届くと、PiPにも背景再開にも入れなくなるため、
-            // 前面に留まったまま3秒過ぎた時だけ利用者の一時停止として扱う
+            // 画面を見ている時の一時停止は、利用者が止めたものとする。小窓にも、
+            // 閉じた後の自動再開にもしない。画面を離れる瞬間にサイトが止めた分は
+            // 除くため、少し待って、まだ画面が前面にある時だけ確定する
             if (!fgPauseClearScheduled) {
                 fgPauseClearScheduled = true
                 resumeHandler.postDelayed({
                     fgPauseClearScheduled = false
-                    if (!mediaPlaying && !appInBackground && !isInPictureInPictureMode) {
+                    if (!mediaPlaying && !appInBackground && !isInPictureInPictureMode && hasWindowFocus()) {
                         wantPlaying = false
+                        lastPlayingAt = 0L
                         updatePipAutoEnter(false)
                     }
-                }, 3000)
+                }, 500)
             }
         } else if (wantPlaying && !userPaused) {
             ytPlayingSince = 0L
@@ -631,7 +637,10 @@ class MainActivity : ComponentActivity() {
         if (keepFg != fgServiceOn) {
             try {
                 val svc = Intent(this, PlaybackService::class.java)
-                if (keepFg) startForegroundService(svc) else stopService(svc)
+                if (keepFg) startForegroundService(svc) else {
+                    stopService(svc)
+                    resumeHandler.postDelayed({ if (!mediaPlaying) showMediaNotification() }, 500)
+                }
                 fgServiceOn = keepFg
             } catch (_: Exception) {}
         }
@@ -764,6 +773,7 @@ class MainActivity : ComponentActivity() {
             action == "prev" -> MEDIA_PREV_JS
             else -> "void 0"
         }
+        if (action == "play" && appInBackground) wv.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
         wv.evaluateJavascript(js, null)
     }
 
@@ -1295,8 +1305,10 @@ class MainActivity : ComponentActivity() {
             currentTab()?.webView?.evaluateJavascript("window.__narraKeep=1;window.__narraTouched=0", null)
             if ((currentTab()?.url ?: "").contains("youtube")) { currentTab()?.webView?.evaluateJavascript("(function(){var mp=document.getElementById('movie_player');if(mp&&mp.setPlaybackQuality){if(!window.__narraSavedQuality&&mp.getPlaybackQuality)window.__narraSavedQuality=mp.getPlaybackQuality();mp.setPlaybackQuality('small')}})()", null) }
         }
-        if ((mediaPlaying || wantPlaying || recent) && !userPaused &&
-            android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
+        // 小窓にするのは映像の再生中だけ。音声や一時停止中はメディアコントロールのみ
+        val pip = (mediaPlaying || wantPlaying) && mediaIsVideo && !userPaused
+        if (!pip && !isInPictureInPictureMode) updatePipAutoEnter(false)
+        if (pip && android.os.Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) {
             // Android 12+ で自動 PiP が有効な時はシステムが小窓へ移す。
             // ここで手動でも enter すると競合して小窓が出ないことがあるため任せる
             if (android.os.Build.VERSION.SDK_INT >= 31 && pipAutoEnter) return
@@ -1366,7 +1378,7 @@ class MainActivity : ComponentActivity() {
         // 小窓から戻ったら、再生中なら自動 PiP を確実に再設定する
         if (!isInPictureInPictureMode) {
             releaseKeepAndSync()
-            if (mediaPlaying) updatePipAutoEnter(true, force = true)
+            if (mediaPlaying) updatePipAutoEnter(mediaIsVideo, force = true)
         }
     }
 
@@ -4174,6 +4186,12 @@ internal fun narraSession(context: android.content.Context): android.media.sessi
         override fun onSeekTo(pos: Long) { routeMediaAction(app, "seek:" + (pos / 1000.0)) }
         override fun onPlayFromMediaId(mediaId: String?, extras: android.os.Bundle?) { routeMediaAction(app, "play") }
     })
+    ms.setSessionActivity(
+        android.app.PendingIntent.getActivity(
+            app, 0, Intent(app, MainActivity::class.java),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+    )
     sharedSession = ms
     return ms
 }
@@ -4279,7 +4297,8 @@ private const val MEDIA_REPORT_JS =
     "return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});return els[0]}" +
     "function r(){var m=pick();if(!m||!window.NarraMedia)return;window.__narraMediaEl=m;" +
     "var md=(navigator.mediaSession&&navigator.mediaSession.metadata)||null;" +
-    "NarraMedia.state(!m.paused&&!m.ended,(md&&md.title)||document.title||'',(md&&md.artist)||''," +
+    "var v=m.videoWidth>0&&!m.muted&&!/^(open\\.spotify|music\\.youtube)\\.com$/.test(location.host);" +
+    "NarraMedia.state(!m.paused&&!m.ended,v,(md&&md.title)||document.title||'',(md&&md.artist)||''," +
     "Math.round((m.currentTime||0)*1000),isFinite(m.duration)?Math.round(m.duration*1000):0)}" +
     "document.addEventListener('play',r,true);document.addEventListener('pause',r,true);" +
     "document.addEventListener('ended',r,true);setInterval(r,2000);r()})()"
@@ -4297,6 +4316,10 @@ private const val MEDIA_PREV_JS =
 
 class PlaybackService : android.app.Service() {
     override fun onBind(intent: Intent?) = null
+    override fun onDestroy() {
+        stopForeground(STOP_FOREGROUND_DETACH)
+        super.onDestroy()
+    }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(android.app.NotificationManager::class.java)
         nm?.createNotificationChannel(
@@ -4307,6 +4330,12 @@ class PlaybackService : android.app.Service() {
             ?: android.app.Notification.Builder(this, MEDIA_CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_headset)
                 .setContentTitle("Narra Browser 再生中").setOngoing(true).setOnlyAlertOnce(true)
+                .setContentIntent(
+                    android.app.PendingIntent.getActivity(
+                        this, 0, Intent(this, MainActivity::class.java),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
                 .setStyle(android.app.Notification.MediaStyle().setMediaSession(narraSession(this).sessionToken))
                 .build()
         if (android.os.Build.VERSION.SDK_INT >= 29)
