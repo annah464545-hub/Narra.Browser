@@ -850,12 +850,77 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         if (tabs.isEmpty()) openNewTab(Prefs.homepage)
         askCarSpeedPermissionOnce()
+        getSystemService(android.media.AudioManager::class.java)?.registerAudioDeviceCallback(audioDevices, null)
+        VideoDelay.currentMs = if (bluetoothAudioConnected()) savedVideoDelay() else 0
         // v1.9.17 で「音声のみ」にした端末は、車載画面を元に戻す
         packageManager.setComponentEnabledSetting(
             android.content.ComponentName(this, CarBrowserService::class.java),
             android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
             android.content.pm.PackageManager.DONT_KILL_APP
         )
+    }
+
+    // ---------------- Bluetooth の音ズレ補正 ----------------
+    private val audioDevices = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) = applyVideoDelayAll()
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) = applyVideoDelayAll()
+    }
+
+    private fun bluetoothAudioConnected(): Boolean {
+        val am = getSystemService(android.media.AudioManager::class.java) ?: return false
+        return am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+            // 26 / 27 は Bluetooth LE Audio のイヤホンとスピーカー(Android 12 以降)
+            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == 26 || it.type == 27
+        }
+    }
+
+    private fun savedVideoDelay(): Int = getSharedPreferences("narra", MODE_PRIVATE).getInt("bt_video_delay", 0)
+
+    /** 補正は Bluetooth の出力先がある時だけ効かせる */
+    private fun applyVideoDelay(wv: WebView) {
+        val ms = if (bluetoothAudioConnected()) savedVideoDelay() else 0
+        VideoDelay.currentMs = ms
+        wv.evaluateJavascript(VideoDelay.JS + "($ms)", null)
+    }
+
+    private fun applyVideoDelayAll() {
+        tabs.mapNotNull { it.webView }.forEach { applyVideoDelay(it) }
+    }
+
+    private fun showVideoDelayDialog() {
+        fun label(ms: Int) = "映像を遅らせる時間: ${ms} ミリ秒" +
+            if (bluetoothAudioConnected()) "" else "\n(Bluetooth 未接続のため、今は効きません)"
+        val text = TextView(this)
+        text.textSize = 16f
+        text.setText(label(savedVideoDelay()))
+        val bar = android.widget.SeekBar(this)
+        bar.max = 30                     // 20ミリ秒きざみで 0〜600
+        bar.progress = savedVideoDelay() / 20
+        fun save(ms: Int) {
+            getSharedPreferences("narra", MODE_PRIVATE).edit().putInt("bt_video_delay", ms).apply()
+            text.setText(label(ms))
+            applyVideoDelayAll()
+        }
+        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) save(p * 20) }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+        })
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(text)
+        box.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Bluetooth の音ズレ補正")
+            .setView(box)
+            .setPositiveButton("閉じる", null)
+            .setNeutralButton("0に戻す") { _, _ -> save(0) }
+            .create()
+        dialog.show()
+        // 映像を見ながら合わせられるように、画面の下に出して暗くしない
+        dialog.window?.setGravity(Gravity.BOTTOM)
+        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     }
 
     /** Android Auto の停車判定に使う車速の許可。一度だけ聞く(Android Auto が無い端末では、何も表示されない) */
@@ -1241,6 +1306,10 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(MediaBridge(wv), "NarraMedia")
+        wv.addJavascriptInterface(VideoDelay.Bridge(), "NarraDelay")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, VideoDelay.MSE_JS, setOf("*")) }
+        }
         wv.addJavascriptInterface(SpotifyAdBridge(), "NarraSpotAd")
         wv.addJavascriptInterface(SpotifyPlayerBridge({ json -> if (json.startsWith("{\"skipMute\"")) { if (t.pageHost == "open.spotify.com" || YoutubeAds.isYoutubeHost(t.pageHost ?: "")) { val ms = json.filter { it.isDigit() }.toLongOrNull() ?: 0L; if (ms > 0) { if (Prefs.skipDeviceMute) SkipMute.on(this, ms) } else SkipMute.off() } } else if (json.startsWith("{\"keepOn\"")) { wv.keepScreenOn = json.contains("true") } else if (json.startsWith("{\"adMask\"")) { wv.post { applyAdMask(wv, json) } } else if (spWebView == null || spWebView === wv) spPlayer?.update(json) }, { showSpotifyPlayer(wv) }), "NarraSpPlayer")
         wv.addJavascriptInterface(NarraNetBridge(wv, { t.desktop }, { desktopUa() }, { chromeFullVersion() }, { t.pageHost }), "NarraNet")
@@ -1605,6 +1674,7 @@ class MainActivity : ComponentActivity() {
             applyCosmetic(view, tab)
             if (Prefs.deAmp) view.evaluateJavascript(DEAMP_JS, null)
             view.evaluateJavascript(MEDIA_REPORT_JS, null)
+            applyVideoDelay(view)
             if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) Prefs.addHistory(tab.title, url)
             if (isCurrent(tab)) updateBar()
         }
@@ -1907,6 +1977,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton("キャンセル", null)
                 .show()
         })
+        items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
         items.add("ダウンロード" to {
