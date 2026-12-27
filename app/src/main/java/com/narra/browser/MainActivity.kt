@@ -4297,7 +4297,10 @@ private const val MEDIA_REPORT_JS =
     "return (b.videoWidth||0)*(b.videoHeight||0)-(a.videoWidth||0)*(a.videoHeight||0)});return els[0]}" +
     "function r(){var m=pick();if(!m||!window.NarraMedia)return;window.__narraMediaEl=m;" +
     "var md=(navigator.mediaSession&&navigator.mediaSession.metadata)||null;" +
-    "var v=m.videoWidth>0&&!m.muted&&!/^(open\\.spotify|music\\.youtube)\\.com$/.test(location.host);" +
+    "var v=m.videoWidth>0&&!m.muted&&location.host!=='open.spotify.com';" +
+    // YouTube Music の「曲」(静止画つきの音源)は音声扱い。ミュージックビデオなどは映像
+    "if(v&&location.host==='music.youtube.com'){try{var d=document.getElementById('movie_player').getPlayerResponse().videoDetails;" +
+    "if(d.musicVideoType==='MUSIC_VIDEO_TYPE_ATV')v=false}catch(e){}}" +
     "NarraMedia.state(!m.paused&&!m.ended,v,(md&&md.title)||document.title||'',(md&&md.artist)||''," +
     "Math.round((m.currentTime||0)*1000),isFinite(m.duration)?Math.round(m.duration*1000):0)}" +
     "document.addEventListener('play',r,true);document.addEventListener('pause',r,true);" +
