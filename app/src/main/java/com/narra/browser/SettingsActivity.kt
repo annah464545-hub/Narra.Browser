@@ -33,6 +33,26 @@ class SettingsActivity : Activity() {
         root.setBackgroundColor(Ui.BAR)
         val title = TextView(this)
         title.text = "設定"
+        // 題名を続けて5回タップすると、メニューの隠し項目の表示/非表示が切り替わる
+        var taps = 0
+        var lastTap = 0L
+        title.setOnClickListener {
+            val now = android.os.SystemClock.elapsedRealtime()
+            taps = if (now - lastTap < 1500) taps + 1 else 1
+            lastTap = now
+            if (taps >= 5) {
+                taps = 0
+                val sp = getSharedPreferences("narra", MODE_PRIVATE)
+                val show = !sp.getBoolean("show_hidden_menu", false)
+                sp.edit().putBoolean("show_hidden_menu", show).apply()
+                val message = when {
+                    show -> "テストモードと診断の項目を表示します"
+                    sp.getBoolean("android_auto_test", false) -> "項目を隠しました(テストモードは ON のままです)"
+                    else -> "テストモードと診断の項目を隠しました"
+                }
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         title.textSize = 20f
         title.setTextColor(Ui.TEXT)
         title.setPadding(dp(20), dp(16), dp(20), dp(12))
@@ -175,13 +195,6 @@ class SettingsActivity : Activity() {
 
         header("Spotify(open.spotify.com)")
         switchRow("Spotify 専用レイアウト(実験的)", "PC 表示の Spotify を、スマホ向けの見た目にします(左のサイドバーを隠し、画面下にタブとスリープタイマーを置きます)。PC 表示のときだけ働きます。変更後はページを再読み込みしてください", Prefs.spotifyLayout) { Prefs.spotifyLayout = it }
-        actionRow("専用レイアウトの画面の幅", "" + Prefs.spotifyLayoutWidth + " (小さいほど文字が大きくなります)") {
-            val ws = SpotifyLayout.WIDTHS
-            val labels = Array(ws.size) { i -> "" + ws[i] }
-            AlertDialog.Builder(this).setTitle("画面の幅(変更後は再読み込み)")
-                .setSingleChoiceItems(labels, ws.indexOf(Prefs.spotifyLayoutWidth).coerceAtLeast(0)) { d, i -> Prefs.spotifyLayoutWidth = ws[i]; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
-        }
 
         header("アドオン")
         actionRow("ユーザースクリプトの管理", "Tampermonkey 形式の .user.js を追加・有効化・削除します") {

@@ -67,10 +67,8 @@ object Prefs {
         get() = sp.getBoolean("spotify_layout", false)
         set(v) { sp.edit().putBoolean("spotify_layout", v).apply() }
 
-    /** Spotify 専用レイアウトの画面の幅(CSS ピクセル)。小さいほど文字が大きくなる */
-    var spotifyLayoutWidth: Int
-        get() = sp.getInt("spotify_layout_width", 600)
-        set(v) { sp.edit().putInt("spotify_layout_width", v).apply() }
+    /** Spotify 専用レイアウトの画面の幅(CSS ピクセル)。各部の寸法を 480 で合わせているので固定 */
+    const val spotifyLayoutWidth: Int = 480
 
     /** アプリの名前を伝えるヘッダ(X-Requested-With)を、サイトに送らない */
     var hideRequestedWith: Boolean
@@ -136,6 +134,9 @@ object Prefs {
     fun addBookmark(title: String, url: String) {
         val l = bookmarks()
         if (l.none { it.url == url }) { l.add(0, Entry(title.ifEmpty { url }, url, System.currentTimeMillis())); writeList("bookmarks", l) }
+    }
+    fun renameBookmark(url: String, title: String) {
+        writeList("bookmarks", bookmarks().map { if (it.url == url) it.copy(title = title) else it })
     }
     fun removeBookmark(url: String) { writeList("bookmarks", bookmarks().filter { it.url != url }) }
 

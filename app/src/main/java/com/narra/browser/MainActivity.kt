@@ -985,7 +985,7 @@ class MainActivity : ComponentActivity() {
         val urlFrame = FrameLayout(this)
         urlFrame.background = roundedBg(Ui.FIELD, 20)
         urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else { Prefs.addBookmark(t?.title ?: u, u); toast("ブックマークに追加しました") } } }
+        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else addBookmarkWithName(t?.title ?: u, u) } }
         starBtn.textSize = 28f; starBtn.includeFontPadding = false; starBtn.setPadding(0, 0, 0, 0); starBtn.gravity = Gravity.CENTER
         starBtn.contentDescription = "ブックマーク"
         urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
@@ -1712,6 +1712,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class BrowserChrome(val tab: BrowserTab) : WebChromeClient() {
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            val u = view.url ?: return
+            if (icon != null) Favicons.save(applicationContext, u, icon)
+        }
+
         /** ページのコンソールに出たエラーと警告を覚えておく(「ページの診断」で見られる) */
         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
             if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
@@ -1933,6 +1938,9 @@ class MainActivity : ComponentActivity() {
         tabs.forEachIndexed { i, t ->
             val card = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(12,12,12,12) }
             val head = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            val mark = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6); gravity = Gravity.CENTER_VERTICAL } }
+            Favicons.into(mark, t.webView?.url ?: t.url)
+            head.addView(mark)
             head.addView(android.widget.TextView(this).apply { text = (if (i==cur) "● " else "") + t.title.ifEmpty { t.url }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
             head.addView(android.widget.TextView(this).apply { text = "×"; textSize = 22f; setPadding(24,0,8,0); setOnClickListener { d.dismiss(); closeTab(i) } })
             card.addView(head)
@@ -1954,14 +1962,14 @@ class MainActivity : ComponentActivity() {
         val host = t.pageHost
         val web = url.startsWith("http://") || url.startsWith("https://")
         val items = ArrayList<Pair<String, () -> Unit>>()
-        // 普段は隠す項目(テストモードと診断)。アドオン画面の題名を5回タップすると「設定」の下に出る
+        // 普段は隠す項目(テストモードと診断)。設定画面の題名「設定」を5回タップすると、メニューの「設定」の下に出る
         val hidden = ArrayList<Pair<String, () -> Unit>>()
         items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
         if (web) {
             val marked = Prefs.isBookmarked(url)
             items.add((if (marked) "ブックマークを削除" else "ブックマークに追加") to {
-                if (marked) Prefs.removeBookmark(url) else Prefs.addBookmark(t.title, url)
-                toast(if (marked) "削除しました" else "追加しました")
+                if (marked) { Prefs.removeBookmark(url); toast("削除しました") }
+                else addBookmarkWithName(t.title, url)
             })
         }
         items.add("ブックマーク" to { showBookmarks() })
@@ -2134,18 +2142,72 @@ class MainActivity : ComponentActivity() {
             .setNeutralButton("コピー") { _, _ -> copyText(text) }.show()
     }
 
+    /** 名前の入力欄。初めから今の名前が入る */
+    private fun bookmarkNameField(name: String): Pair<View, EditText> {
+        val field = EditText(this)
+        field.setSingleLine(true)
+        field.setText(name)
+        field.setSelection(field.text.length)
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(field)
+        return box to field
+    }
+
+    private fun addBookmarkWithName(title: String, url: String) {
+        val (box, field) = bookmarkNameField(title.ifEmpty { url })
+        AlertDialog.Builder(this).setTitle("ブックマークに追加").setView(box)
+            .setPositiveButton("追加") { _, _ ->
+                Prefs.addBookmark(field.text.toString().trim().ifEmpty { url }, url)
+                toast("ブックマークに追加しました")
+            }
+            .setNegativeButton("キャンセル", null).show()
+    }
+
+    private fun editBookmark(entry: Prefs.Entry) {
+        val (box, field) = bookmarkNameField(entry.title)
+        AlertDialog.Builder(this).setTitle("ブックマークの編集").setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                Prefs.renameBookmark(entry.url, field.text.toString().trim().ifEmpty { entry.url })
+                showBookmarks()
+            }
+            .setNeutralButton("削除") { _, _ -> Prefs.removeBookmark(entry.url); showBookmarks() }
+            .setNegativeButton("キャンセル") { _, _ -> showBookmarks() }
+            .show()
+    }
+
     private fun showBookmarks() {
         val list = Prefs.bookmarks()
         if (list.isEmpty()) { toast("ブックマークはまだありません"); return }
-        val d = AlertDialog.Builder(this).setTitle("ブックマーク(長押しで削除)")
-            .setItems(list.map { it.title }.toTypedArray()) { _, i -> loadUrl(list[i].url) }
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = list.size
+            override fun getItem(position: Int) = list[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                    addView(android.widget.ImageView(context), LinearLayout.LayoutParams(dp(24), dp(24)))
+                    addView(TextView(context).apply {
+                        textSize = 16f
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(14), 0, 0, 0)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                Favicons.into(row.getChildAt(0) as android.widget.ImageView, list[position].url)
+                (row.getChildAt(1) as TextView).text = list[position].title
+                return row
+            }
+        }
+        val d = AlertDialog.Builder(this).setTitle("ブックマーク(長押しで編集)")
+            .setAdapter(adapter) { _, i -> loadUrl(list[i].url) }
             .setNegativeButton("閉じる", null).create()
         d.show()
         d.listView.setOnItemLongClickListener { _, _, pos, _ ->
             d.dismiss()
-            AlertDialog.Builder(this).setMessage("「" + list[pos].title + "」を削除しますか?")
-                .setPositiveButton("削除") { _, _ -> Prefs.removeBookmark(list[pos].url) }
-                .setNegativeButton("キャンセル", null).show()
+            editBookmark(list[pos])
             true
         }
     }

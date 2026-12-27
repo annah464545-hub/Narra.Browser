@@ -26,26 +26,6 @@ class UserScriptsActivity : Activity() {
         root.setBackgroundColor(Ui.BAR)
         val title = TextView(this)
         title.text = "アドオン(ユーザースクリプト)"
-        // 題名を続けて5回タップすると、メニューの隠し項目の表示/非表示が切り替わる
-        var taps = 0
-        var lastTap = 0L
-        title.setOnClickListener {
-            val now = android.os.SystemClock.elapsedRealtime()
-            taps = if (now - lastTap < 1500) taps + 1 else 1
-            lastTap = now
-            if (taps >= 5) {
-                taps = 0
-                val sp = getSharedPreferences("narra", MODE_PRIVATE)
-                val show = !sp.getBoolean("show_hidden_menu", false)
-                sp.edit().putBoolean("show_hidden_menu", show).apply()
-                val message = when {
-                    show -> "テストモードと診断の項目を表示します"
-                    sp.getBoolean("android_auto_test", false) -> "項目を隠しました(テストモードは ON のままです)"
-                    else -> "テストモードと診断の項目を隠しました"
-                }
-                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
         title.textSize = 20f
         title.setTextColor(Ui.TEXT)
         title.setPadding(dp(20), dp(16), dp(20), dp(4))
