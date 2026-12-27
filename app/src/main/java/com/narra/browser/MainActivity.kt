@@ -1954,6 +1954,8 @@ class MainActivity : ComponentActivity() {
         val host = t.pageHost
         val web = url.startsWith("http://") || url.startsWith("https://")
         val items = ArrayList<Pair<String, () -> Unit>>()
+        // 普段は隠す項目(テストモードと診断)。アドオン画面の題名を5回タップすると「設定」の下に出る
+        val hidden = ArrayList<Pair<String, () -> Unit>>()
         items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
         if (web) {
             val marked = Prefs.isBookmarked(url)
@@ -1964,7 +1966,7 @@ class MainActivity : ComponentActivity() {
         }
         items.add("ブックマーク" to { showBookmarks() })
         val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
-        items.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
+        hidden.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
             fun save(on: Boolean) {
                 getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", on).apply()
                 toast(if (on) "テストモード ON（停車扱い）" else "テストモード OFF")
@@ -1991,24 +1993,25 @@ class MainActivity : ComponentActivity() {
         })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)
-            val label = if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) "YouTube は専用の広告対策を使用中(通常の広告ブロックは停止)"
-            else if (!Prefs.adBlock) "広告ブロックは設定でオフです"
+            val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
             else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
             else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
-            items.add(label to {
+            // YouTube 専用の広告対策を使っている時は、切り替えるものが無いので出さない
+            if (!(Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host))) items.add(label to {
                 if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
             })
-            items.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
-            items.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
-            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) items.add("YouTube の診断ログを見る" to { showYtLog(t) })
-            if (Prefs.spotifyAdMode != 0 && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) items.add("Spotify 広告スキップの記録を見る" to { showSpotifyAdLog(t) })
-            if (host == "open.spotify.com" || host.endsWith(".spotify.com")) items.add("Spotify 画面の構造をコピー" to { showSpotifyLayoutDump(t) })
+            hidden.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
+            hidden.add("ページの診断(UA・DRM・エラー)" to { diagnosePage(t) })
+            if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) hidden.add("YouTube の診断ログを見る" to { showYtLog(t) })
+            if (Prefs.spotifyAdMode != 0 && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) hidden.add("Spotify 広告スキップの記録を見る" to { showSpotifyAdLog(t) })
+            if (host == "open.spotify.com" || host.endsWith(".spotify.com")) hidden.add("Spotify 画面の構造をコピー" to { showSpotifyLayoutDump(t) })
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
             items.add("共有" to { shareText(url) })
             items.add("リンクをコピー" to { copyText(url) })
         }
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
+        if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
         AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
     }
 
