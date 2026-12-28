@@ -982,6 +982,8 @@ class MainActivity : ComponentActivity() {
                 true
             } else false
         }
+        // 入力をやめてページに移ったら、今のページの URL に戻す
+        urlBox.setOnFocusChangeListener { _, focused -> if (!focused) updateBar() }
         val urlFrame = FrameLayout(this)
         urlFrame.background = roundedBg(Ui.FIELD, 20)
         urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1137,7 +1139,15 @@ class MainActivity : ComponentActivity() {
         if (select) selectTab(tabs.size - 1) else updateBar()
     }
 
+    /** アドレス欄の選択やキーボードを解除する(解除しないと、前の URL が残る) */
+    private fun releaseUrlBox() {
+        if (!::urlBox.isInitialized || !urlBox.hasFocus()) return
+        urlBox.clearFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlBox.windowToken, 0)
+    }
+
     private fun selectTab(i: Int) {
+        releaseUrlBox()
         cur = i
         val t = tabs[i]
         ensureWebView(t)
@@ -1182,8 +1192,10 @@ class MainActivity : ComponentActivity() {
     private fun loadUrl(url: String) {
         val t = currentTab() ?: return
         ensureWebView(t)
+        releaseUrlBox()
         t.url = url
         t.webView?.loadUrl(url)
+        updateBar()
     }
 
     private fun toUrl(input: String): String {
