@@ -1306,6 +1306,14 @@ class MainActivity : ComponentActivity() {
         wv.addJavascriptInterface(GmBridge(wv) { url -> openNewTab(url) }, UserScripts.BRIDGE_NAME)
         wv.addJavascriptInterface(NativeBridge(this, wv), "NarraNative")
         wv.addJavascriptInterface(MediaBridge(wv), "NarraMedia")
+        // Bitwarden などの自動入力の対象にする
+        wv.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+        // パスキー: ブラウザとして、開いているサイトのパスキーを端末の管理アプリに渡す
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) runCatching {
+            androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(
+                wv.settings, androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
+            )
+        }
         wv.addJavascriptInterface(VideoDelay.Bridge(), "NarraDelay")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, VideoDelay.MSE_JS, setOf("*")) }

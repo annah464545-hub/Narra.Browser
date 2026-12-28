@@ -71,6 +71,12 @@ class SettingsActivity : Activity() {
         build()
     }
 
+    /** 端末の設定から戻った時に、状態の表示を更新する */
+    override fun onResume() {
+        super.onResume()
+        build()
+    }
+
     private fun header(text: String) {
         val tv = TextView(this)
         tv.text = text
@@ -108,6 +114,62 @@ class SettingsActivity : Activity() {
         col.setOnClickListener { onClick() }
         list.addView(col)
         return d
+    }
+
+    /** パスワードはこのブラウザでは保存せず、Bitwarden などの管理アプリに任せる */
+    private fun passwordSection() {
+        header("ID・パスワード・パスキー")
+        val note = TextView(this)
+        note.text = "このブラウザには、ログインの ID やパスワードを保存する機能はありません。" +
+            "安全に保存して自動入力するために、パスワード管理アプリ「Bitwarden」(無料)の利用をおすすめします。"
+        note.setTextColor(Ui.TEXT)
+        note.textSize = 14f
+        note.setPadding(dp(20), dp(8), dp(20), dp(4))
+        list.addView(note)
+
+        val bitwarden = "com.x8bit.bitwarden"
+        val launch = packageManager.getLaunchIntentForPackage(bitwarden)
+        if (launch == null) {
+            actionRow("① Bitwarden をインストール", "タップすると Google Play が開きます") {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$bitwarden")))
+                } catch (_: Exception) {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$bitwarden")))
+                }
+            }
+        } else {
+            actionRow("① Bitwarden を開く", "インストール済みです。ログインして、保存先を準備してください") { startActivity(launch) }
+        }
+
+        val autofill = getSystemService(android.view.autofill.AutofillManager::class.java)
+        val current = runCatching { autofill?.autofillServiceComponentName?.packageName }.getOrNull()
+        val state = when {
+            current == bitwarden -> "現在: Bitwarden(設定できています)"
+            current != null -> "現在: 別の自動入力アプリが選ばれています"
+            else -> "現在: 未設定、または確認できません"
+        }
+        actionRow("② 自動入力サービスに Bitwarden を選ぶ", state) {
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, android.net.Uri.parse("package:$packageName")),
+                    9105
+                )
+            } catch (_: Exception) {
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        }
+        actionRow("③ パスキーも使う場合", "タップすると手順を表示します") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("パスキーの設定(Android 14 以降)")
+                .setMessage(
+                    "1. Bitwarden の「設定」→「自動入力」→「パスキー管理」で、Bitwarden を選びます。\n\n" +
+                        "2. サイトで初めてパスキーを使う時に、Narra Browser を信頼するか聞かれたら許可します。" +
+                        "(Bitwarden の「自動入力」にある「特権アプリ」で確認できます)\n\n" +
+                        "パスキーに対応していないサイトや端末では使えません。"
+                )
+                .setPositiveButton("閉じる", null).show()
+        }
     }
 
     private fun filterText(): String {
@@ -201,6 +263,7 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, UserScriptsActivity::class.java))
         }
 
+        passwordSection()
         header("ブラウザ")
         actionRow("検索エンジン", Prefs.engines[Prefs.searchEngine.coerceIn(0, Prefs.engines.size - 1)].first) {
             val names = Prefs.engines.map { it.first }.toTypedArray()
