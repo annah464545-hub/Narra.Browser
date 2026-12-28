@@ -14,6 +14,10 @@ object Prefs {
         sp = ctx.applicationContext.getSharedPreferences("narra_browser", Context.MODE_PRIVATE)
     }
 
+    /** モバイル通信(従量制の接続)でもダウンロードするか */
+    var downloadOnMobile: Boolean
+        get() = sp.getBoolean("dl_on_mobile", false)
+        set(v) { sp.edit().putBoolean("dl_on_mobile", v).apply() }
     var adBlock: Boolean
         get() = sp.getBoolean("adblock", true)
         set(v) { sp.edit().putBoolean("adblock", v).apply() }

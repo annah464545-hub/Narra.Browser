@@ -191,6 +191,8 @@ class ReloadIconView(ctx: Context) : View(ctx) {
 }
 
 class BrowserTab(val id: Int, var url: String) {
+    /** 検出した動画・音声の URL → Referer */
+    val media: MutableMap<String, String> = java.util.Collections.synchronizedMap(LinkedHashMap())
     var webView: WebView? = null
     var title: String = ""
     var progress: Int = 100
@@ -1619,6 +1621,7 @@ class MainActivity : ComponentActivity() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             // 診断用: Spotify の再生に関わりそうな通信(接続の登録・再生の命令・DRM のライセンスなど)の宛先を覚えておく
             val h0 = request.url.host ?: ""
+            MediaGrabber.sniff(tab.media, request)
             if (!request.isForMainFrame && (h0.endsWith("spotify.com") || h0.endsWith("scdn.co") || h0.endsWith("spotifycdn.com") || h0.endsWith("akamaized.net")) && tab.consoleLog.size < 200) {
                 try {
                     val pathH = request.url.path ?: ""
@@ -1687,6 +1690,7 @@ class MainActivity : ComponentActivity() {
             if (url != null) { tab.url = url; tab.pageHost = FilterEngine.hostOf(url.lowercase()) }
             tab.blocked.set(0)
             tab.blockedLog.clear()
+            tab.media.clear()
             tab.consoleLog.clear()
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
@@ -1906,13 +1910,15 @@ class MainActivity : ComponentActivity() {
             val name = URLUtil.guessFileName(url, cd, mime)
             val req = DownloadManager.Request(Uri.parse(url))
             req.setTitle(name)
+            req.setAllowedOverMetered(Prefs.downloadOnMobile)
+            req.setAllowedOverRoaming(Prefs.downloadOnMobile)
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
             req.addRequestHeader("User-Agent", ua ?: mobileUa())
             currentTab()?.url?.let { req.addRequestHeader("Referer", it) }
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            toast("ダウンロードを開始: $name")
+            toast(if (MediaGrabber.blockedByMetered(this)) "Wi-Fi 接続後にダウンロードします: $name" else "ダウンロードを開始: $name")
         } catch (e: Exception) {
             toast("ダウンロードできませんでした: " + (e.message ?: ""))
         }
@@ -2022,6 +2028,9 @@ class MainActivity : ComponentActivity() {
         items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
+        if (web) items.add("動画・音声を保存" to {
+            MediaGrabber.show(this, t) { u, mime -> enqueueDownload(u, t.webView?.settings?.userAgentString, null, mime) }
+        })
         items.add("ダウンロード" to {
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
         })

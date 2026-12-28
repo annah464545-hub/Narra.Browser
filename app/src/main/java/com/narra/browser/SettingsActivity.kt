@@ -249,6 +249,9 @@ class SettingsActivity : Activity() {
 
         switchRow("曲送り中の端末ミュート(雑音対策)", "曲や動画の切り替えの間だけ、端末のメディア音量を一時的にミュートして、出だしの雑音を消します。音が出なくなる場合はオフにしてください。変更後はページを再読み込みしてください", Prefs.skipDeviceMute) { Prefs.skipDeviceMute = it; if (!it) SkipMute.off() }
 
+        header("ダウンロード")
+        switchRow("モバイル通信でもダウンロードする", "オフの間は Wi-Fi など定額の接続だけを使います(テザリングなど従量制の Wi-Fi も対象外)。変更は、これから始めるダウンロードに適用されます", Prefs.downloadOnMobile) { Prefs.downloadOnMobile = it }
+
         header("プライバシー")
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
