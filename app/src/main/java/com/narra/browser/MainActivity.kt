@@ -475,6 +475,7 @@ class MainActivity : ComponentActivity() {
     private var fgServiceOn = false
     private var mediaSession: android.media.session.MediaSession? = null
     private var mediaPlaying = false
+    private var starBtn: TextView? = null
     private var mediaIsVideo = false      // 小窓(PiP)は映像の再生中だけ
     // 再生を続けたい意思 (手動一時停止とは別に持つ)。背景で勝手に止まった時だけ自動再開する
     private var wantPlaying = false
@@ -987,10 +988,11 @@ class MainActivity : ComponentActivity() {
         val urlFrame = FrameLayout(this)
         urlFrame.background = roundedBg(Ui.FIELD, 20)
         urlFrame.addView(urlBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); toast("ブックマークを削除しました") } else addBookmarkWithName(t?.title ?: u, u) } }
-        starBtn.textSize = 28f; starBtn.includeFontPadding = false; starBtn.setPadding(0, 0, 0, 0); starBtn.gravity = Gravity.CENTER
-        starBtn.contentDescription = "ブックマーク"
-        urlFrame.addView(starBtn, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        starBtn = flatButton("☆") { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) { if (Prefs.isBookmarked(u)) { Prefs.removeBookmark(u); updateStar(); toast("ブックマークを削除しました") } else addBookmarkWithName(t?.title ?: u, u) } }
+        val star = starBtn!!
+        star.textSize = 28f; star.includeFontPadding = false; star.setPadding(0, 0, 0, 0); star.gravity = Gravity.CENTER
+        star.contentDescription = "ブックマーク"
+        urlFrame.addView(star, FrameLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         top.addView(urlFrame, LinearLayout.LayoutParams(0, dp(48), 1f))
         reloadBtn = ReloadIconView(this)
         reloadBtn.setOnClickListener {
@@ -1182,11 +1184,21 @@ class MainActivity : ComponentActivity() {
         CarBrowserBridge.phoneUrl = t.url
         CarBrowserBridge.phoneDesktop = t.desktop
         if (!urlBox.hasFocus()) urlBox.setText(if (t.url == "about:blank") "" else t.url)
+        updateStar()
         reloadBtn.stopping = t.progress < 100
         progressBar.progress = t.progress
         progressBar.visibility = if (t.progress < 100) View.VISIBLE else View.INVISIBLE
         backBtn.alpha = if (wv != null && wv.canGoBack()) 1f else 0.4f
         fwdBtn.alpha = 1f
+    }
+
+    /** ブックマークに登録してあるページは、星を Narra.Browser の青で塗る */
+    private fun updateStar() {
+        val star = starBtn ?: return
+        val t = currentTab() ?: return
+        val marked = t.url.startsWith("http") && Prefs.isBookmarked(t.url)
+        star.text = if (marked) "★" else "☆"
+        star.setTextColor(if (marked) 0xFF1953E3.toInt() else Ui.TEXT)
     }
 
     private fun loadUrl(url: String) {
@@ -1988,7 +2000,7 @@ class MainActivity : ComponentActivity() {
         if (web) {
             val marked = Prefs.isBookmarked(url)
             items.add((if (marked) "ブックマークを削除" else "ブックマークに追加") to {
-                if (marked) { Prefs.removeBookmark(url); toast("削除しました") }
+                if (marked) { Prefs.removeBookmark(url); updateStar(); toast("削除しました") }
                 else addBookmarkWithName(t.title, url)
             })
         }
@@ -2179,6 +2191,7 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this).setTitle("ブックマークに追加").setView(box)
             .setPositiveButton("追加") { _, _ ->
                 Prefs.addBookmark(field.text.toString().trim().ifEmpty { url }, url)
+                updateStar()
                 toast("ブックマークに追加しました")
             }
             .setNegativeButton("キャンセル", null).show()
@@ -2191,7 +2204,7 @@ class MainActivity : ComponentActivity() {
                 Prefs.renameBookmark(entry.url, field.text.toString().trim().ifEmpty { entry.url })
                 showBookmarks()
             }
-            .setNeutralButton("削除") { _, _ -> Prefs.removeBookmark(entry.url); showBookmarks() }
+            .setNeutralButton("削除") { _, _ -> Prefs.removeBookmark(entry.url); updateStar(); showBookmarks() }
             .setNegativeButton("キャンセル") { _, _ -> showBookmarks() }
             .show()
     }
