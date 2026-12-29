@@ -4319,15 +4319,26 @@ try{
 }catch(e){}
 try{
   function fix(){
-    var m=document.querySelector('meta[name=viewport]');
-    if(!m){ if(!document.head) return; m=document.createElement('meta'); m.setAttribute('name','viewport'); document.head.appendChild(m); }
+    var ms=document.querySelectorAll('meta[name=viewport]');
+    if(!ms.length){ if(!document.head) return; var n=document.createElement('meta'); n.setAttribute('name','viewport'); document.head.appendChild(n); ms=[n]; }
     var vw=(window.__narraVpW?window.__narraVpW():(window.__narraViewportWidth||1280));
-    var W='width='+vw+(window.__narraViewportLock?',user-scalable=no':''); if(m.getAttribute('content')!==W) m.setAttribute('content',W);
+    var W='width='+vw+(window.__narraViewportLock?',user-scalable=no':''); for(var i=0;i<ms.length;i++){ if(ms[i].getAttribute('content')!==W) ms[i].setAttribute('content',W); }
+  }
+  // 入れ直して、WebView に表示幅をもう一度読ませる
+  function reapply(){
+    fix();
+    var m=document.querySelector('meta[name=viewport]');
+    if(m && m.parentNode){ var p=m.parentNode, s=m.nextSibling; p.removeChild(m); p.insertBefore(m,s); }
   }
   var mo=new MutationObserver(fix);
   mo.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
-  document.addEventListener('DOMContentLoaded',fix);
-  window.addEventListener('load',function(){ fix(); setTimeout(function(){ mo.disconnect(); },3000); });
+  document.addEventListener('DOMContentLoaded',reapply);
+  // 読み込み後は head だけを見続ける(GitHub のように、移動時に head を書き換えるサイトで元に戻らないように)
+  window.addEventListener('load',function(){ reapply(); setTimeout(function(){
+    if(!document.head) return;
+    mo.disconnect(); fix();
+    mo.observe(document.head,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
+  },3000); });
   window.addEventListener('orientationchange',function(){ setTimeout(fix,200); setTimeout(fix,800); });
   window.addEventListener('resize',function(){ fix(); });
 }catch(e){}
