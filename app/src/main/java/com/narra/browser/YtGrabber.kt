@@ -25,6 +25,8 @@ object YtGrabber {
     @Volatile private var busy = false
     @Volatile private var cancelled = false
 
+    fun cancel() { cancelled = true }
+
     private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
 
     fun show(act: ComponentActivity, videoId: String) {
@@ -42,14 +44,8 @@ object YtGrabber {
                 val r = result.getOrNull()
                 if (r == null) { toast(act, "取得できませんでした: " + result.exceptionOrNull()?.message); return@runOnUiThread }
                 if (r.live) { toast(act, "ライブ配信は保存できません"); return@runOnUiThread }
-                // 表示名と、取得する URL の組(2本なら映像と音声を結合する)
-                val choices = ArrayList<Pair<String, List<String>>>()
+                val choices = choicesOf(r)
                 val audio = r.audioUrl
-                if (audio != null) {
-                    for (v in r.videoOpts) choices.add("動画 ${v.height}p (mp4)" to listOf(v.url, audio))
-                    choices.add("音声のみ (m4a)" to listOf(audio))
-                }
-                r.muxedUrl?.let { choices.add("動画 一体型・低画質 (mp4)" to listOf(it)) }
                 if (choices.isEmpty()) { toast(act, "保存できる形式がありません"); return@runOnUiThread }
                 AlertDialog.Builder(act).setTitle(r.title)
                     .setItems(choices.map { it.first }.toTypedArray()) { _, i ->
@@ -57,7 +53,7 @@ object YtGrabber {
                         val audioOnly = urls.size == 1 && urls[0] == audio
                         val q = Regex("\\d+p").find(label)?.value?.let { "_$it" } ?: ""
                         SaveTarget.ask(act, r.title.take(60) + q, if (audioOnly) "m4a" else "mp4") { name, tree ->
-                            start(act, name, urls, audioOnly, tree)
+                            start(act, videoId, label, name, urls, audioOnly, tree)
                         }
                     }
                     .setNegativeButton("閉じる", null).show()
@@ -65,12 +61,24 @@ object YtGrabber {
         }.start()
     }
 
-    private fun start(act: Activity, name: String, urls: List<String>, audioOnly: Boolean, tree: Uri?) {
+    /** 表示名と、取得する URL の組(2本なら映像と音声を結合する) */
+    private fun choicesOf(r: YtNative.Resolved): List<Pair<String, List<String>>> {
+        val choices = ArrayList<Pair<String, List<String>>>()
+        val audio = r.audioUrl
+        if (audio != null) {
+            for (v in r.videoOpts) choices.add("動画 ${v.height}p (mp4)" to listOf(v.url, audio))
+            choices.add("音声のみ (m4a)" to listOf(audio))
+        }
+        r.muxedUrl?.let { choices.add("動画 一体型・低画質 (mp4)" to listOf(it)) }
+        return choices
+    }
+
+    private fun start(act: Activity, videoId: String, label: String, name: String, first: List<String>, audioOnly: Boolean, tree: Uri?) {
         if (busy) return
         val ctx = act.applicationContext
-        if (MediaGrabber.blockedByMetered(ctx)) { toast(act, "モバイル通信でのダウンロードはオフです(設定で変更できます)"); return }
         busy = true
         cancelled = false
+        DownloadService.begin(act.applicationContext)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("media_dl", "ダウンロード", NotificationManager.IMPORTANCE_LOW))
         fun notice(text: String, done: Boolean) {
@@ -78,15 +86,22 @@ object YtGrabber {
                 .setSmallIcon(if (done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
                 .setContentTitle(name).setContentText(text).setOngoing(!done).setOnlyAlertOnce(true).build())
         }
-        toast(act, "保存を開始しました。終わるまでアプリを終了しないでください")
+        toast(act, if (MediaGrabber.blockedByMetered(ctx)) "Wi-Fi 接続後に保存します。画面を閉じても続けます" else "保存を開始しました。終わるまで画面を閉じても続けます")
         Thread {
             val temps = ArrayList<File>()
             var stage = "取得"
             val message = try {
-                urls.forEachIndexed { i, url ->
+                var urls = first
+                for (i in first.indices) {
                     val f = File.createTempFile("ytdl", ".part", ctx.cacheDir)
                     temps.add(f)
-                    fetch(ctx, url, f) { notice("取得中 ${i + 1}/${urls.size}: $it%", false) }
+                    // 取得先の URL は接続ごとに違うので、待った後は取り直す
+                    val source = { renew: Boolean ->
+                        if (renew) urls = choicesOf(YtNative.resolve(videoId)).firstOrNull { it.first == label }?.second
+                            ?: throw IOException("同じ画質が見つかりません")
+                        urls[i]
+                    }
+                    fetch(ctx, source, f, { notice("Wi-Fi 接続待ち", false) }) { notice("取得中 ${i + 1}/${first.size}: $it%", false) }
                 }
                 stage = "変換"
                 notice("変換中", false)
@@ -105,26 +120,31 @@ object YtGrabber {
             }
             notice(message, true)
             busy = false
+            DownloadService.end()
             act.runOnUiThread { toast(ctx, message) }
         }.start()
     }
 
     /** 速度を絞られないように、区切って取る */
-    private fun fetch(ctx: Context, url: String, dest: File, progress: (Long) -> Unit) {
+    private fun fetch(ctx: Context, link: (Boolean) -> String, dest: File, waiting: () -> Unit, progress: (Long) -> Unit) {
         dest.outputStream().use { o ->
             var pos = 0L
+            var url = link(false)
+            var renew = false
             // 全体の大きさは、プレイヤーと同じく URL の clen か #cl= から読む
-            val source = Uri.parse(url)
-            var total = source.getQueryParameter("clen")?.toLongOrNull()
-                ?: source.fragment?.removePrefix("cl=")?.toLongOrNull() ?: Long.MAX_VALUE
-            val clean = url.substringBefore('#')
+            var total = Uri.parse(url).let { u ->
+                u.getQueryParameter("clen")?.toLongOrNull() ?: u.fragment?.removePrefix("cl=")?.toLongOrNull()
+            } ?: Long.MAX_VALUE
             var rn = 0
             var shown = -5L
             var fails = 0
             while (pos < total) {
                 if (cancelled) throw IOException("中止しました")
-                if (MediaGrabber.blockedByMetered(ctx)) throw IOException("モバイル通信に切り替わったため中止しました")
+                if (MediaGrabber.await(ctx, { cancelled }, waiting)) renew = true
                 try {
+                    if (renew) { url = link(true); renew = false }
+                    val source = Uri.parse(url)
+                    val clean = url.substringBefore('#')
                     // 内蔵プレイヤーと同じ要求の形: POST(本文 0x78 0x00)と要求番号 rn
                     val playback = source.path?.startsWith("/videoplayback") == true
                     val c = URL(if (playback) "$clean&rn=${rn++}" else clean).openConnection() as HttpURLConnection
@@ -153,7 +173,9 @@ object YtGrabber {
                     fails = 0
                     val pct = pos * 100 / total
                     if (pct >= shown + 5) { shown = pct; progress(pct) }
-                } catch (e: IOException) {
+                } catch (e: Exception) {
+                    if (cancelled) throw e
+                    if (MediaGrabber.blockedByMetered(ctx)) continue
                     if (++fails >= 3) throw e
                     Thread.sleep(1000L * fails)
                 }

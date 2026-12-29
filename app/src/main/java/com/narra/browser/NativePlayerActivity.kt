@@ -117,6 +117,13 @@ class NativePlayerActivity : android.app.Activity() {
         view.setBackgroundColor(0xFF000000.toInt())
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         view.setShowSubtitleButton(true)
+        // 配信側の装飾を使うと、白地に白文字(白い枠だけ)になることがあるため、見た目を固定する
+        view.subtitleView?.apply {
+            setApplyEmbeddedStyles(false)
+            setApplyEmbeddedFontSizes(false)
+            setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0x99000000.toInt(), 0,
+                androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), null))
+        }
         view.setShowPreviousButton(false)
         view.setShowNextButton(false)
         view.controllerShowTimeoutMs = 3500

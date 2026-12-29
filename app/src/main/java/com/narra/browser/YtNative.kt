@@ -310,6 +310,7 @@ object YtNative {
         active = true
         act.runOnUiThread {
             try {
+                (act as? MainActivity)?.silenceWebMedia()
                 act.startActivity(Intent(act, NativePlayerActivity::class.java)
                     .putExtra("id", videoId).putExtra("list", listId ?: "").putExtra("startMs", startSec.coerceAtLeast(0) * 1000L))
                 event(wv, "start", videoId)
@@ -321,12 +322,23 @@ object YtNative {
         return true
     }
 
+    /** ページの音を消して止める。内蔵プレイヤーの間に再生されても、すぐ止める */
+    const val SILENCE_JS = "(function(){window.__narraKeep=0;window.__narraNative=1;" +
+        "function q(m){if(!m||!m.pause)return;if(!m.muted){m.muted=true;m.__narraMuted=1}m.pause()}" +
+        "if(!window.__narraGuard){window.__narraGuard=1;['play','playing'].forEach(function(n){" +
+        "document.addEventListener(n,function(e){if(window.__narraNative)q(e.target)},true)})}" +
+        "[].slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[]).forEach(q)})()"
+    private const val RESTORE_JS = "(function(){window.__narraNative=0;" +
+        "[].slice.call(document.querySelectorAll('video,audio')).concat(window.__narraMediaEls||[])" +
+        ".forEach(function(m){if(m.__narraMuted){m.muted=false;m.__narraMuted=0}})})()"
+
     /** 内蔵プレイヤーから戻ってきたとき、ページ側に知らせる */
     fun notifyEnd(wvs: List<WebView?>) {
         if (!active) return
         active = false
         val tr = lastTrace
         lastTrace = ""
+        wvs.forEach { it?.evaluateJavascript(RESTORE_JS, null) }
         wvs.forEach { event(it, "end", tr) }
     }
 }

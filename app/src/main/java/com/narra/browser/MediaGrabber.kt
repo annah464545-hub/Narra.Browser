@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import android.webkit.CookieManager
@@ -41,8 +42,30 @@ object MediaGrabber {
         }
     }
 
-    fun blockedByMetered(ctx: Context): Boolean =
-        !Prefs.downloadOnMobile && ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    fun blockedByMetered(ctx: Context): Boolean {
+        if (Prefs.downloadOnMobile) return false
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        if (!cm.isActiveNetworkMetered) return false
+        // 設定で許可したときは、テザリングなど従量制の Wi-Fi も通常の Wi-Fi と同じに扱う
+        val wifi = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        return !(Prefs.meteredWifiOk && wifi)
+    }
+
+    /** 使える接続になるまで待つ(別スレッドで呼ぶ)。待った場合は true */
+    fun await(ctx: Context, stop: () -> Boolean, onWait: () -> Unit): Boolean {
+        var waited = false
+        while (blockedByMetered(ctx)) {
+            if (stop()) throw IOException("中止しました")
+            if (!waited) onWait()
+            waited = true
+            Thread.sleep(3000)
+        }
+        return waited
+    }
+
+    @Volatile private var onWaiting: () -> Unit = {}
+
+    fun cancel() { cancelled = true }
 
     private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
 
@@ -72,7 +95,7 @@ object MediaGrabber {
             }
             val urls = list.keys.toList()
             val b = AlertDialog.Builder(act).setNegativeButton("閉じる", null)
-            if (busy) b.setNeutralButton("HLS の保存を中止") { _, _ -> cancelled = true }
+            if (busy) b.setNeutralButton("保存を中止") { _, _ -> cancelled = true }
             if (urls.isEmpty()) {
                 b.setTitle("動画・音声を保存").setMessage("見つかりませんでした。再生を始めてから、もう一度開いてください。")
             } else {
@@ -109,23 +132,38 @@ object MediaGrabber {
     /** 別のフォルダへ、通常のファイルを保存する */
     private fun startFile(act: Activity, url: String, referer: String, ua: String, name: String, tree: Uri) {
         job(act, name) { ctx, notice ->
-            val c = open(ctx, url, referer, ua)
-            val mime = c.contentType?.substringBefore(';') ?: "application/octet-stream"
-            c.inputStream.use { input ->
-                SaveTarget.write(ctx, tree, name, mime) { o ->
-                    val buf = ByteArray(65536)
-                    var done = 0L
-                    var next = 0L
-                    while (true) {
-                        if (cancelled) throw IOException("中止しました")
-                        if (blockedByMetered(ctx)) throw IOException("モバイル通信に切り替わったため中止しました")
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        o.write(buf, 0, n)
-                        done += n
-                        if (done >= next) { notice("${done / 1048576} MB"); next += 2097152 }
+            SaveTarget.write(ctx, tree, name, "application/octet-stream") { o ->
+                val buf = ByteArray(65536)
+                var done = 0L
+                var next = 0L
+                var total = -1L
+                var fails = 0
+                while (true) {
+                    try {
+                        // 中断した場合は、続きの位置から取り直す
+                        val c = open(ctx, url, referer, ua, done)
+                        if (done > 0 && c.responseCode != 206) throw IllegalStateException("途中から再開できない配信元です")
+                        if (total < 0 && c.contentLengthLong >= 0) total = done + c.contentLengthLong
+                        c.inputStream.use { input ->
+                            while (true) {
+                                if (cancelled) throw IOException("中止しました")
+                                if (blockedByMetered(ctx)) throw IOException("接続が切り替わりました")
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                o.write(buf, 0, n)
+                                done += n
+                                fails = 0
+                                if (done >= next) { notice("${done / 1048576} MB"); next += 2097152 }
+                            }
+                        }
+                        if (total > done) throw IOException("途中で切れました")
+                        break
+                    } catch (e: IOException) {
+                        if (cancelled) throw e
+                        if (blockedByMetered(ctx)) continue
+                        if (++fails >= 3) throw e
+                        Thread.sleep(1000L * fails)
                     }
-                    if (c.contentLengthLong > done) throw IOException("途中で切れました")
                 }
             }
             "保存しました"
@@ -134,9 +172,9 @@ object MediaGrabber {
 
     private fun job(act: Activity, title: String, work: (Context, (String) -> Unit) -> String) {
         if (busy) { toast(act, "保存は1件ずつ行います"); return }
-        if (blockedByMetered(act)) { toast(act, "モバイル通信でのダウンロードはオフです(設定で変更できます)"); return }
         busy = true
         cancelled = false
+        DownloadService.begin(act.applicationContext)
         val ctx = act.applicationContext
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("media_dl", "ダウンロード", NotificationManager.IMPORTANCE_LOW))
@@ -145,7 +183,8 @@ object MediaGrabber {
                 .setSmallIcon(if (done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
                 .setContentTitle(title).setContentText(text).setOngoing(!done).setOnlyAlertOnce(true).build())
         }
-        toast(act, "保存を開始しました。終わるまでアプリを終了しないでください")
+        onWaiting = { notice("Wi-Fi 接続待ち", false) }
+        toast(act, if (blockedByMetered(act)) "Wi-Fi 接続後に保存します。画面を閉じても続けます" else "保存を開始しました。終わるまで画面を閉じても続けます")
         Thread {
             val result = try {
                 work(ctx) { notice(it, false) }
@@ -154,6 +193,7 @@ object MediaGrabber {
             }
             notice(result, true)
             busy = false
+            DownloadService.end()
             act.runOnUiThread { toast(ctx, result) }
         }.start()
     }
@@ -229,15 +269,16 @@ object MediaGrabber {
 
     private fun abs(base: String, ref: String) = URL(URL(base), ref).toString()
 
-    private fun open(ctx: Context, url: String, referer: String, ua: String): HttpURLConnection {
+    private fun open(ctx: Context, url: String, referer: String, ua: String, from: Long = 0): HttpURLConnection {
         if (cancelled) throw IOException("中止しました")
-        if (blockedByMetered(ctx)) throw IOException("モバイル通信に切り替わったため中止しました")
+        await(ctx, { cancelled }) { onWaiting() }
         if (excluded(URL(url).host)) throw IOException("対象外の配信元です")
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 20000
         c.readTimeout = 30000
         c.setRequestProperty("User-Agent", ua)
         c.setRequestProperty("Referer", referer)
+        if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
         CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
         if (c.responseCode !in 200..299) { val code = c.responseCode; c.disconnect(); throw IOException("HTTP $code") }
         return c
@@ -296,7 +337,9 @@ object MediaGrabber {
             try {
                 return open(ctx, url, referer, ua).inputStream.use { it.readBytes() }
             } catch (e: IOException) {
-                if (++tries >= 3 || cancelled || blockedByMetered(ctx)) throw e
+                if (cancelled) throw e
+                if (blockedByMetered(ctx)) continue
+                if (++tries >= 3) throw e
                 Thread.sleep(1000L * tries)
             }
         }

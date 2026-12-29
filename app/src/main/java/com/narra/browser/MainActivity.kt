@@ -715,7 +715,16 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { }
     }
 
+    /** 内蔵プレイヤーを開く前に、ページ側の再生と自動再開を止める */
+    fun silenceWebMedia() {
+        userPaused = true; wantPlaying = false
+        resumeHandler.removeCallbacksAndMessages(null); resumeScheduled = false
+        updatePipAutoEnter(false)
+        tabs.forEach { it.webView?.evaluateJavascript(YtNative.SILENCE_JS, null) }
+    }
+
     private fun scheduleMediaResume() {
+        if (YtNative.active) return
         // YouTube は自動再開しない (v1.8.56)。v1.8.54 では小窓で再生と
         // 一時停止を小刻みに繰り返したため、再開の押し合いが原因かどうかを
         // 切り分ける。再開を止めても止まるなら YouTube 側が止めている。
@@ -1949,7 +1958,9 @@ class MainActivity : ComponentActivity() {
             val name = fileName ?: URLUtil.guessFileName(url, cd, mime)
             val req = DownloadManager.Request(Uri.parse(url))
             req.setTitle(name)
-            req.setAllowedOverMetered(Prefs.downloadOnMobile)
+            val anyWifi = !Prefs.downloadOnMobile && Prefs.meteredWifiOk
+            req.setAllowedOverMetered(Prefs.downloadOnMobile || anyWifi)
+            if (anyWifi) req.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
             req.setAllowedOverRoaming(Prefs.downloadOnMobile)
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
