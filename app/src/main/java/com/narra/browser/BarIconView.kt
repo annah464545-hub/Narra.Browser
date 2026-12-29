@@ -24,7 +24,7 @@ class BarIconView(ctx: Context, res: Int, label: String) : View(ctx) {
         super.onDraw(canvas)
         val size = (minOf(width, height) * 0.44f).toInt()
         box.set((width - size) / 2, (height - size) / 2, (width + size) / 2, (height + size) / 2)
-        paint.colorFilter = PorterDuffColorFilter(if (active) Color.WHITE else Color.rgb(117, 117, 117), PorterDuff.Mode.SRC_IN)
+        paint.colorFilter = PorterDuffColorFilter(if (active) Color.WHITE else Color.rgb(70, 70, 70), PorterDuff.Mode.SRC_IN)
         canvas.drawBitmap(bitmap, null, box, paint)
     }
 }
