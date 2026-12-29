@@ -806,6 +806,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabsBtn: TabCountView
     private lateinit var backBtn: TextView
     private lateinit var fwdBtn: TranslateIconView
+    private lateinit var pcBtn: BarIconView
+    private lateinit var dlBtn: BarIconView
     private lateinit var fullscreenHost: FrameLayout
     private var spPlayer: SpotifyPlayerView? = null   // Spotify のアプリ側再生画面
     private var spWebView: WebView? = null            // その画面が操作している(裏の)ページ
@@ -1024,14 +1026,18 @@ class MainActivity : ComponentActivity() {
         backBtn = flatButton("◀") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }
         fwdBtn = TranslateIconView(this)
         fwdBtn.setOnClickListener { val t=currentTab(); val u=t?.webView?.url ?: t?.url ?: ""; if (u.startsWith("http")) t?.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(u)) }
-        val homeBtn = flatButton("⌂") { loadUrl(Prefs.homepage) }
+        pcBtn = BarIconView(this, R.drawable.ic_pc_mode, "PCモード")
+        pcBtn.active = false
+        pcBtn.setOnClickListener { togglePcMode() }
+        dlBtn = BarIconView(this, R.drawable.ic_media_download, "動画・音声ダウンロード")
+        dlBtn.setOnClickListener { openMediaSaver() }
         tabsBtn = TabCountView(this)
         tabsBtn.setOnClickListener { showTabsDialog() }
         val menuBtn = flatButton("☰") { showMenu() }
-        backBtn.textSize = 22f; homeBtn.textSize = 28f; menuBtn.textSize = 28f
-        for (b in listOf(backBtn, homeBtn, menuBtn)) b.includeFontPadding = false
-        fwdBtn.translationY = dp(6).toFloat(); tabsBtn.translationY = dp(6).toFloat()
-        for (b in listOf<View>(backBtn, fwdBtn, homeBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
+        backBtn.textSize = 22f; menuBtn.textSize = 28f
+        for (b in listOf(backBtn, menuBtn)) b.includeFontPadding = false
+        for (b in listOf(fwdBtn, pcBtn, dlBtn, tabsBtn)) b.translationY = dp(6).toFloat()
+        for (b in listOf<View>(backBtn, fwdBtn, pcBtn, dlBtn, tabsBtn, menuBtn)) bottom.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         rootFrame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1081,9 +1087,9 @@ class MainActivity : ComponentActivity() {
                 it.gravity = Gravity.CENTER
             }
         }
-        fwdBtn.translationY = dp(if (land) 0 else 6).toFloat(); tabsBtn.translationY = dp(if (land) 0 else 6).toFloat()
-        // ⌂(3番目)と ☰(5番目)は、他のアイコンと下端がそろうように少し下げる
-        for (i in intArrayOf(2, 4)) bottomBar.getChildAt(i)?.translationY = dp(if (land) 0 else 1).toFloat()
+        for (b in listOf(fwdBtn, pcBtn, dlBtn, tabsBtn)) b.translationY = dp(if (land) 0 else 6).toFloat()
+        // ☰(6番目)は、他のアイコンと下端がそろうように少し下げる
+        bottomBar.getChildAt(5)?.translationY = dp(if (land) 0 else 1).toFloat()
         applyStatusBar()
     }
 
@@ -1160,6 +1166,7 @@ class MainActivity : ComponentActivity() {
         (wv.parent as? ViewGroup)?.removeView(wv)
         content.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         updateBar()
+        persistSession()
     }
 
     private fun closeTab(i: Int) {
@@ -1169,7 +1176,7 @@ class MainActivity : ComponentActivity() {
         if (tabs.isEmpty()) { cur = -1; openNewTab(Prefs.homepage); return }
         val wasCurrent = i == cur
         if (i < cur) cur--
-        if (wasCurrent) selectTab(minOf(i, tabs.size - 1)) else updateBar()
+        if (wasCurrent) selectTab(minOf(i, tabs.size - 1)) else { updateBar(); persistSession() }
     }
 
     private fun ensureWebView(t: BrowserTab) {
@@ -1182,6 +1189,7 @@ class MainActivity : ComponentActivity() {
     private fun updateBar() {
         tabsBtn.count = tabs.size
         val t = currentTab() ?: return
+        pcBtn.active = t.desktop
         val wv = t.webView
         CarBrowserBridge.phoneUrl = t.url
         CarBrowserBridge.phoneDesktop = t.desktop
@@ -1691,6 +1699,7 @@ class MainActivity : ComponentActivity() {
             tab.blocked.set(0)
             tab.blockedLog.clear()
             tab.media.clear()
+            persistSession()
             tab.consoleLog.clear()
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 if (tab.desktop) view.evaluateJavascript(desktopJs(), null)
@@ -1820,6 +1829,7 @@ class MainActivity : ComponentActivity() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
             if (!isUserGesture) return false
             val nt = BrowserTab(nextId++, "about:blank")
+            nt.desktop = tabs.firstOrNull { it.webView === view }?.desktop == true
             nt.webView = createWebView(nt)
             tabs.add(nt)
             selectTab(tabs.size - 1)
@@ -1994,6 +2004,22 @@ class MainActivity : ComponentActivity() {
         d.show()
     }
 
+    private fun togglePcMode() {
+        val t = currentTab() ?: return
+        t.desktop = !t.desktop
+        pcBtn.active = t.desktop
+        persistSession()
+        applyUa(t)
+        t.webView?.let { installScripts(t, it); it.reload() }
+        toast(if (t.desktop) "PC版表示: ON" else "PC版表示: OFF")
+    }
+
+    private fun openMediaSaver() {
+        val t = currentTab() ?: return
+        if (t.webView?.url?.startsWith("http") != true) { toast("このページでは使えません"); return }
+        MediaGrabber.show(this, t) { u, mime -> enqueueDownload(u, t.webView?.settings?.userAgentString, null, mime) }
+    }
+
     private fun showMenu() {
         val t = currentTab() ?: return
         val url = t.webView?.url ?: t.url
@@ -2029,16 +2055,13 @@ class MainActivity : ComponentActivity() {
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
         if (web) items.add("動画・音声を保存" to {
-            MediaGrabber.show(this, t) { u, mime -> enqueueDownload(u, t.webView?.settings?.userAgentString, null, mime) }
+            openMediaSaver()
         })
         items.add("ダウンロード" to {
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
         })
         items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
-            t.desktop = !t.desktop
-            persistSession()
-            applyUa(t)
-            t.webView?.let { installScripts(t, it); it.reload() }
+            togglePcMode()
         })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)
