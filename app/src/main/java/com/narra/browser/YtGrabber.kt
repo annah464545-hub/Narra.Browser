@@ -81,12 +81,14 @@ object YtGrabber {
         toast(act, "保存を開始しました。終わるまでアプリを終了しないでください")
         Thread {
             val temps = ArrayList<File>()
+            var stage = "取得"
             val message = try {
                 urls.forEachIndexed { i, url ->
                     val f = File.createTempFile("yt", ".part", ctx.cacheDir)
                     temps.add(f)
-                    fetch(ctx, url.substringBefore('#'), f) { notice("取得中 ${i + 1}/${urls.size}: $it%", false) }
+                    fetch(ctx, url, f) { notice("取得中 ${i + 1}/${urls.size}: $it%", false) }
                 }
+                stage = "変換"
                 notice("変換中", false)
                 val out = File.createTempFile("yt", ".out", ctx.cacheDir)
                 val inputs = temps.toList()
@@ -97,7 +99,7 @@ object YtGrabber {
                 }
                 "保存しました"
             } catch (e: Exception) {
-                "保存できませんでした: " + (e.message ?: e.javaClass.simpleName)
+                "保存できませんでした($stage): " + (e.message ?: e.javaClass.simpleName)
             } finally {
                 temps.forEach { it.delete() }
             }
@@ -111,22 +113,39 @@ object YtGrabber {
     private fun fetch(ctx: Context, url: String, dest: File, progress: (Long) -> Unit) {
         dest.outputStream().use { o ->
             var pos = 0L
-            var total = Long.MAX_VALUE
+            // 全体の大きさは、プレイヤーと同じく URL の clen か #cl= から読む
+            val source = Uri.parse(url)
+            var total = source.getQueryParameter("clen")?.toLongOrNull()
+                ?: source.fragment?.removePrefix("cl=")?.toLongOrNull() ?: Long.MAX_VALUE
+            val clean = url.substringBefore('#')
+            var rn = 0
             var shown = -5L
             var fails = 0
             while (pos < total) {
                 if (cancelled) throw IOException("中止しました")
                 if (MediaGrabber.blockedByMetered(ctx)) throw IOException("モバイル通信に切り替わったため中止しました")
                 try {
-                    val c = URL(url).openConnection() as HttpURLConnection
+                    // 内蔵プレイヤーと同じ要求の形: POST(本文 0x78 0x00)と要求番号 rn
+                    val playback = source.path?.startsWith("/videoplayback") == true
+                    val c = URL(if (playback) "$clean&rn=${rn++}" else clean).openConnection() as HttpURLConnection
                     c.connectTimeout = 20000
                     c.readTimeout = 30000
                     c.setRequestProperty("User-Agent", YtNative.USER_AGENT)
                     c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
+                    c.setRequestProperty("TE", "trailers")
+                    c.setRequestProperty("Accept-Encoding", "identity")
+                    if (playback) {
+                        c.requestMethod = "POST"
+                        c.doOutput = true
+                        c.outputStream.use { it.write(byteArrayOf(0x78, 0)) }
+                    }
                     val code = c.responseCode
-                    if (code != 206) { c.disconnect(); throw IOException("HTTP $code") }
-                    total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                        ?: throw IOException("大きさが分かりません")
+                    if (code != 206 && !(code == 200 && pos == 0L)) { c.disconnect(); throw IOException("HTTP $code") }
+                    if (total == Long.MAX_VALUE) {
+                        total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                            ?: c.contentLengthLong.takeIf { code == 200 && it > 0 }
+                            ?: throw IOException("大きさが分かりません")
+                    }
                     val bytes = c.inputStream.use { it.readBytes() }
                     if (bytes.isEmpty()) throw IOException("データがありません")
                     o.write(bytes)
