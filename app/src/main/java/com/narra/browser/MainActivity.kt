@@ -1943,10 +1943,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------------ ダウンロード・長押し
-    private fun enqueueDownload(url: String, ua: String?, cd: String?, mime: String?) {
+    private fun enqueueDownload(url: String, ua: String?, cd: String?, mime: String?, fileName: String? = null) {
         if (!url.startsWith("http://") && !url.startsWith("https://")) { toast("このリンクは保存できません"); return }
         try {
-            val name = URLUtil.guessFileName(url, cd, mime)
+            val name = fileName ?: URLUtil.guessFileName(url, cd, mime)
             val req = DownloadManager.Request(Uri.parse(url))
             req.setTitle(name)
             req.setAllowedOverMetered(Prefs.downloadOnMobile)
@@ -2046,7 +2046,7 @@ class MainActivity : ComponentActivity() {
     private fun openMediaSaver() {
         val t = currentTab() ?: return
         if (t.webView?.url?.startsWith("http") != true) { toast("このページでは使えません"); return }
-        MediaGrabber.show(this, t) { u, mime -> enqueueDownload(u, t.webView?.settings?.userAgentString, null, mime) }
+        MediaGrabber.show(this, t) { u, mime, name -> enqueueDownload(u, t.webView?.settings?.userAgentString, null, mime, name) }
     }
 
     private fun showMenu() {
@@ -2058,13 +2058,6 @@ class MainActivity : ComponentActivity() {
         // 普段は隠す項目(テストモードと診断)。設定画面の題名「設定」を5回タップすると、メニューの「設定」の下に出る
         val hidden = ArrayList<Pair<String, () -> Unit>>()
         items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
-        if (web) {
-            val marked = Prefs.isBookmarked(url)
-            items.add((if (marked) "ブックマークを削除" else "ブックマークに追加") to {
-                if (marked) { Prefs.removeBookmark(url); updateStar(); toast("削除しました") }
-                else addBookmarkWithName(t.title, url)
-            })
-        }
         items.add("ブックマーク" to { showBookmarks() })
         val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
         hidden.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
@@ -2083,14 +2076,8 @@ class MainActivity : ComponentActivity() {
         items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("履歴" to { showHistory() })
         if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
-        if (web) items.add("動画・音声を保存" to {
-            openMediaSaver()
-        })
         items.add("ダウンロード" to {
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
-        })
-        items.add((if (t.desktop) "PC版表示: ON → OFF" else "PC版表示: OFF → ON") to {
-            togglePcMode()
         })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)

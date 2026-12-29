@@ -5,18 +5,16 @@ import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import android.os.Environment
-import android.provider.MediaStore
+import android.net.Uri
+import androidx.activity.ComponentActivity
 import android.widget.Toast
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -29,7 +27,7 @@ object YtGrabber {
 
     private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
 
-    fun show(act: Activity, videoId: String) {
+    fun show(act: ComponentActivity, videoId: String) {
         if (busy) {
             AlertDialog.Builder(act).setMessage("YouTube の動画を保存中です")
                 .setPositiveButton("閉じる", null)
@@ -57,22 +55,22 @@ object YtGrabber {
                     .setItems(choices.map { it.first }.toTypedArray()) { _, i ->
                         val (label, urls) = choices[i]
                         val audioOnly = urls.size == 1 && urls[0] == audio
-                        start(act, r.title, label, urls, audioOnly)
+                        val q = Regex("\\d+p").find(label)?.value?.let { "_$it" } ?: ""
+                        SaveTarget.ask(act, r.title.take(60) + q, if (audioOnly) "m4a" else "mp4") { name, tree ->
+                            start(act, name, urls, audioOnly, tree)
+                        }
                     }
                     .setNegativeButton("閉じる", null).show()
             }
         }.start()
     }
 
-    private fun start(act: Activity, title: String, label: String, urls: List<String>, audioOnly: Boolean) {
+    private fun start(act: Activity, name: String, urls: List<String>, audioOnly: Boolean, tree: Uri?) {
         if (busy) return
         val ctx = act.applicationContext
         if (MediaGrabber.blockedByMetered(ctx)) { toast(act, "モバイル通信でのダウンロードはオフです(設定で変更できます)"); return }
         busy = true
         cancelled = false
-        val quality = Regex("\\d+p").find(label)?.value?.let { "_$it" } ?: ""
-        val name = title.replace(Regex("[\\\\/:*?\"<>|\\n]"), "_").take(60).ifBlank { "youtube" } +
-            quality + "_" + System.currentTimeMillis() / 1000 + if (audioOnly) ".m4a" else ".mp4"
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("media_dl", "ダウンロード", NotificationManager.IMPORTANCE_LOW))
         fun notice(text: String, done: Boolean) {
@@ -94,7 +92,9 @@ object YtGrabber {
                 val inputs = temps.toList()
                 temps.add(out)
                 mux(inputs, out)
-                publish(ctx, out, name, if (audioOnly) "audio/mp4" else "video/mp4")
+                SaveTarget.write(ctx, tree, name, if (audioOnly) "audio/mp4" else "video/mp4") { o ->
+                    out.inputStream().use { it.copyTo(o) }
+                }
                 "保存しました"
             } catch (e: Exception) {
                 "保存できませんでした: " + (e.message ?: e.javaClass.simpleName)
@@ -174,25 +174,6 @@ object YtGrabber {
         } finally {
             extractors.forEach { it.release() }
             runCatching { muxer.release() }
-        }
-    }
-
-    private fun publish(ctx: Context, file: File, name: String, mime: String) {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val cr = ctx.contentResolver
-        val item = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("ファイルを作れません")
-        try {
-            val out: OutputStream = cr.openOutputStream(item) ?: throw IOException("ファイルを開けません")
-            out.use { o -> file.inputStream().use { it.copyTo(o) } }
-            cr.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
-            cr.delete(item, null, null)
-            throw e
         }
     }
 }

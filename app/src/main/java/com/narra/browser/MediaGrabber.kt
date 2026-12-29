@@ -5,17 +5,15 @@ import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
-import android.os.Environment
-import android.provider.MediaStore
+import android.net.Uri
+import androidx.activity.ComponentActivity
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.widget.Toast
 import org.json.JSONArray
 import java.io.IOException
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -47,7 +45,7 @@ object MediaGrabber {
     private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
 
     /** 通信の検出結果に、ページ内の video / audio 要素の URL を足して一覧を出す */
-    fun show(act: Activity, tab: BrowserTab, direct: (String, String?) -> Unit) {
+    fun show(act: ComponentActivity, tab: BrowserTab, direct: (String, String?, String) -> Unit) {
         if (YoutubeAds.isYoutubeHost(tab.pageHost)) {
             val page = tab.webView?.url ?: tab.url
             val id = YtNative.idFromUrl(page)
@@ -83,9 +81,21 @@ object MediaGrabber {
                 }.toTypedArray()
                 b.setTitle("保存する動画・音声").setItems(labels) { _, i ->
                     val u = urls[i]
+                    val referer = tab.media[u]?.ifEmpty { null } ?: wv.url ?: tab.url
+                    val ua = wv.settings.userAgentString
+                    val file = URL(u).path.substringAfterLast('/')
                     if (URL(u).path.endsWith(".m3u8", true)) {
-                        startHls(act, u, tab.media[u]?.ifEmpty { null } ?: wv.url ?: tab.url, wv.settings.userAgentString, wv.title)
-                    } else direct(u, list[u])
+                        // 拡張子は中身で決まるので、ここでは名前だけを受け取る
+                        SaveTarget.ask(act, wv.title ?: "media", "ts/mp4") { name, tree ->
+                            startHls(act, u, referer, ua, name.substringBeforeLast('.'), tree)
+                        }
+                    } else {
+                        val ext = if (EXT.containsMatchIn(file)) file.substringAfterLast('.').lowercase()
+                            else if (list[u] == "audio/mpeg") "mp3" else "mp4"
+                        SaveTarget.ask(act, file.substringBeforeLast('.').ifBlank { wv.title ?: "media" }, ext) { name, tree ->
+                            if (tree == null) direct(u, list[u], name) else startFile(act, u, referer, ua, name, tree)
+                        }
+                    }
                 }
             }
             b.show()
@@ -94,24 +104,60 @@ object MediaGrabber {
 
     private class Playlist(val init: String?, val segments: List<String>)
 
-    private fun startHls(act: Activity, url: String, referer: String, ua: String, title: String?) {
-        if (busy) { toast(act, "HLS は1件ずつ保存します"); return }
+    /** 別のフォルダへ、通常のファイルを保存する */
+    private fun startFile(act: Activity, url: String, referer: String, ua: String, name: String, tree: Uri) {
+        job(act, name) { ctx, notice ->
+            val c = open(ctx, url, referer, ua)
+            val mime = c.contentType?.substringBefore(';') ?: "application/octet-stream"
+            c.inputStream.use { input ->
+                SaveTarget.write(ctx, tree, name, mime) { o ->
+                    val buf = ByteArray(65536)
+                    var done = 0L
+                    var next = 0L
+                    while (true) {
+                        if (cancelled) throw IOException("中止しました")
+                        if (blockedByMetered(ctx)) throw IOException("モバイル通信に切り替わったため中止しました")
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        o.write(buf, 0, n)
+                        done += n
+                        if (done >= next) { notice("${done / 1048576} MB"); next += 2097152 }
+                    }
+                    if (c.contentLengthLong > done) throw IOException("途中で切れました")
+                }
+            }
+            "保存しました"
+        }
+    }
+
+    private fun job(act: Activity, title: String, work: (Context, (String) -> Unit) -> String) {
+        if (busy) { toast(act, "保存は1件ずつ行います"); return }
         if (blockedByMetered(act)) { toast(act, "モバイル通信でのダウンロードはオフです(設定で変更できます)"); return }
         busy = true
         cancelled = false
         val ctx = act.applicationContext
-        val base = (title ?: "").replace(Regex("[\\\\/:*?\"<>|\\n]"), "_").take(60).ifBlank { "media" } +
-            "_" + System.currentTimeMillis() / 1000
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("media_dl", "ダウンロード", NotificationManager.IMPORTANCE_LOW))
         fun notice(text: String, done: Boolean) {
             nm.notify(7301, Notification.Builder(ctx, "media_dl")
                 .setSmallIcon(if (done) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_sys_download)
-                .setContentTitle(base).setContentText(text).setOngoing(!done).setOnlyAlertOnce(true).build())
+                .setContentTitle(title).setContentText(text).setOngoing(!done).setOnlyAlertOnce(true).build())
         }
         toast(act, "保存を開始しました。終わるまでアプリを終了しないでください")
         Thread {
             val result = try {
+                work(ctx) { notice(it, false) }
+            } catch (e: Exception) {
+                "保存できませんでした: " + (e.message ?: e.javaClass.simpleName)
+            }
+            notice(result, true)
+            busy = false
+            act.runOnUiThread { toast(ctx, result) }
+        }.start()
+    }
+
+    private fun startHls(act: Activity, url: String, referer: String, ua: String, base: String, tree: Uri?) {
+        job(act, base) { ctx, notice ->
                 var mediaUrl = url
                 var audioUrl: String? = null
                 val (text, finalUrl) = fetchText(ctx, url, referer, ua)
@@ -131,16 +177,10 @@ object MediaGrabber {
                 // 両方を先に確認してから、保存を始める
                 val video = parse(ctx, mediaUrl, referer, ua)
                 val audio = audioUrl?.let { parse(ctx, it, referer, ua) }
-                save(ctx, video, base, false, referer, ua) { notice(it, false) }
-                if (audio != null) save(ctx, audio, base + "_音声", true, referer, ua) { notice("音声 $it", false) }
+                save(ctx, video, base, tree, false, referer, ua) { notice(it) }
+                if (audio != null) save(ctx, audio, base + "_音声", tree, true, referer, ua) { notice("音声 $it") }
                 if (audio != null) "保存しました(映像と音声は別ファイル)" else "保存しました"
-            } catch (e: Exception) {
-                "保存できませんでした: " + (e.message ?: e.javaClass.simpleName)
-            }
-            notice(result, true)
-            busy = false
-            act.runOnUiThread { toast(ctx, result) }
-        }.start()
+        }
     }
 
     private fun attr(line: String, name: String): String? =
@@ -183,7 +223,7 @@ object MediaGrabber {
         return Playlist(init, segments)
     }
 
-    private fun save(ctx: Context, p: Playlist, name: String, audioOnly: Boolean, referer: String, ua: String, progress: (String) -> Unit) {
+    private fun save(ctx: Context, p: Playlist, name: String, tree: Uri?, audioOnly: Boolean, referer: String, ua: String, progress: (String) -> Unit) {
         val first = URL(p.segments[0]).path.lowercase()
         val (ext, mime) = when {
             p.init != null -> if (audioOnly) "m4a" to "audio/mp4" else "mp4" to "video/mp4"
@@ -191,29 +231,14 @@ object MediaGrabber {
             first.endsWith(".mp3") -> "mp3" to "audio/mpeg"
             else -> "ts" to "video/mp2t"
         }
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.$ext")
-            put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val cr = ctx.contentResolver
-        val item = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("ファイルを作れません")
-        try {
-            val out: OutputStream = cr.openOutputStream(item) ?: throw IOException("ファイルを開けません")
-            out.use { o ->
-                val all = listOfNotNull(p.init) + p.segments
-                var shown = -1
-                all.forEachIndexed { i, u ->
-                    o.write(fetchBytes(ctx, u, referer, ua))
-                    val pct = (i + 1) * 100 / all.size
-                    if (pct >= shown + 5) { shown = pct; progress("$pct%") }
-                }
+        SaveTarget.write(ctx, tree, "$name.$ext", mime) { o ->
+            val all = listOfNotNull(p.init) + p.segments
+            var shown = -1
+            all.forEachIndexed { i, u ->
+                o.write(fetchBytes(ctx, u, referer, ua))
+                val pct = (i + 1) * 100 / all.size
+                if (pct >= shown + 5) { shown = pct; progress("$pct%") }
             }
-            cr.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
-            cr.delete(item, null, null)
-            throw e
         }
     }
 
