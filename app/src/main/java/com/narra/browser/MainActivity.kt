@@ -191,6 +191,9 @@ class ReloadIconView(ctx: Context) : View(ctx) {
 }
 
 class BrowserTab(val id: Int, var url: String) {
+    /** ページから開かれ、まだ画面に出していないタブ */
+    var hiddenPopup = false
+    var openerId = -1
     /** 検出した動画・音声の URL → Referer */
     val media: MutableMap<String, String> = java.util.Collections.synchronizedMap(LinkedHashMap())
     var webView: WebView? = null
@@ -1169,6 +1172,27 @@ class MainActivity : ComponentActivity() {
         persistSession()
     }
 
+    private fun revealPopup(t: BrowserTab) {
+        if (!t.hiddenPopup || t !in tabs) return
+        t.hiddenPopup = false
+        selectTab(tabs.indexOf(t))
+    }
+
+    /** ダウンロードのためだけに開いた(何も表示していない)タブを閉じて、元のタブに戻る */
+    private fun closeIfBlank(t: BrowserTab, wv: WebView) {
+        val shown = wv.copyBackForwardList().currentItem?.url
+        if (shown != null && shown != "about:blank") return
+        t.hiddenPopup = false
+        content.post {
+            if (t !in tabs) return@post
+            if (tabs.indexOf(t) == cur) {
+                val opener = tabs.firstOrNull { it.id == t.openerId }
+                if (opener != null) selectTab(tabs.indexOf(opener))
+            }
+            closeTab(tabs.indexOf(t))
+        }
+    }
+
     private fun closeTab(i: Int) {
         val t = tabs.removeAt(i)
         t.webView?.let { content.removeView(it); it.destroy() }
@@ -1360,6 +1384,7 @@ class MainActivity : ComponentActivity() {
         wv.setDownloadListener { url, ua, cd, mime, _ ->
             if (url.substringBefore('?').lowercase().endsWith(".user.js")) UserScriptUi.installFromUrl(this, url)
             else enqueueDownload(url, ua, cd, mime)
+            closeIfBlank(t, wv)
         }
         wv.setOnLongClickListener { onLongPress(wv) }
         installScripts(t, wv)
@@ -1711,6 +1736,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
             applyCosmetic(view, tab)
+            if (url != null && url != "about:blank") revealPopup(tab)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -1832,7 +1858,10 @@ class MainActivity : ComponentActivity() {
             nt.desktop = tabs.firstOrNull { it.webView === view }?.desktop == true
             nt.webView = createWebView(nt)
             tabs.add(nt)
-            selectTab(tabs.size - 1)
+            nt.hiddenPopup = true
+            nt.openerId = tabs.firstOrNull { it.webView === view }?.id ?: -1
+            content.addView(nt.webView, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            content.postDelayed({ revealPopup(nt) }, 1500)
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = nt.webView
             resultMsg.sendToTarget()
