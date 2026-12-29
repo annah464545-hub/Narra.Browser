@@ -84,13 +84,13 @@ object YtGrabber {
             var stage = "取得"
             val message = try {
                 urls.forEachIndexed { i, url ->
-                    val f = File.createTempFile("yt", ".part", ctx.cacheDir)
+                    val f = File.createTempFile("ytdl", ".part", ctx.cacheDir)
                     temps.add(f)
                     fetch(ctx, url, f) { notice("取得中 ${i + 1}/${urls.size}: $it%", false) }
                 }
                 stage = "変換"
                 notice("変換中", false)
-                val out = File.createTempFile("yt", ".out", ctx.cacheDir)
+                val out = File.createTempFile("ytdl", ".out", ctx.cacheDir)
                 val inputs = temps.toList()
                 temps.add(out)
                 mux(inputs, out)
