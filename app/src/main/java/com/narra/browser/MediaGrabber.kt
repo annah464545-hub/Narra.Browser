@@ -13,7 +13,9 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.widget.Toast
 import org.json.JSONArray
+import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -177,9 +179,48 @@ object MediaGrabber {
                 // 両方を先に確認してから、保存を始める
                 val video = parse(ctx, mediaUrl, referer, ua)
                 val audio = audioUrl?.let { parse(ctx, it, referer, ua) }
-                save(ctx, video, base, tree, false, referer, ua) { notice(it) }
-                if (audio != null) save(ctx, audio, base + "_音声", tree, true, referer, ua) { notice("音声 $it") }
-                if (audio != null) "保存しました(映像と音声は別ファイル)" else "保存しました"
+                if (audio == null) {
+                    save(ctx, video, base, tree, false, referer, ua) { notice(it) }
+                    "保存しました"
+                } else merge(ctx, video, audio, base, tree, referer, ua, notice)
+        }
+    }
+
+    /** 映像と音声を一時ファイルに取り、1本の mp4 にまとめて保存する */
+    private fun merge(ctx: Context, video: Playlist, audio: Playlist, base: String, tree: Uri?,
+                      referer: String, ua: String, notice: (String) -> Unit): String {
+        val temps = ArrayList<File>()
+        fun temp() = File.createTempFile("hls_", ".part", ctx.cacheDir).also { temps.add(it) }
+        try {
+            val v = temp()
+            v.outputStream().use { o -> fetchAll(ctx, video, referer, ua, o) { notice("映像 $it") } }
+            val a = temp()
+            a.outputStream().use { o -> fetchAll(ctx, audio, referer, ua, o) { notice("音声 $it") } }
+            notice("結合中")
+            val out = temp()
+            try {
+                if (AudioToAac.needed(a)) {
+                    notice("音声を変換中")
+                    val aac = temp()
+                    AudioToAac.convert(a, aac) { cancelled }
+                    notice("結合中")
+                    // 変換後の音声は 0 秒から始まるので、映像も 0 秒にそろえる
+                    YtGrabber.mux(listOf(v, aac), out, { cancelled }, true)
+                } else YtGrabber.mux(listOf(v, a), out, { cancelled })
+            } catch (e: Exception) {
+                if (cancelled) throw e
+                // 結合できない形式のときは、取得したものを捨てずに別々に保存する
+                for ((file, p, audioOnly) in listOf(Triple(v, video, false), Triple(a, audio, true))) {
+                    val (ext, mime) = format(p, audioOnly)
+                    val name = base + (if (audioOnly) "_音声." else ".") + ext
+                    SaveTarget.write(ctx, tree, name, mime) { o -> file.inputStream().use { it.copyTo(o) } }
+                }
+                return "結合できず、映像と音声を別々に保存しました: " + (e.message ?: e.javaClass.simpleName)
+            }
+            SaveTarget.write(ctx, tree, "$base.mp4", "video/mp4") { o -> out.inputStream().use { it.copyTo(o) } }
+            return "保存しました"
+        } finally {
+            temps.forEach { it.delete() }
         }
     }
 
@@ -224,21 +265,27 @@ object MediaGrabber {
     }
 
     private fun save(ctx: Context, p: Playlist, name: String, tree: Uri?, audioOnly: Boolean, referer: String, ua: String, progress: (String) -> Unit) {
+        val (ext, mime) = format(p, audioOnly)
+        SaveTarget.write(ctx, tree, "$name.$ext", mime) { o -> fetchAll(ctx, p, referer, ua, o, progress) }
+    }
+
+    private fun format(p: Playlist, audioOnly: Boolean): Pair<String, String> {
         val first = URL(p.segments[0]).path.lowercase()
-        val (ext, mime) = when {
+        return when {
             p.init != null -> if (audioOnly) "m4a" to "audio/mp4" else "mp4" to "video/mp4"
             first.endsWith(".aac") -> "aac" to "audio/aac"
             first.endsWith(".mp3") -> "mp3" to "audio/mpeg"
             else -> "ts" to "video/mp2t"
         }
-        SaveTarget.write(ctx, tree, "$name.$ext", mime) { o ->
-            val all = listOfNotNull(p.init) + p.segments
-            var shown = -1
-            all.forEachIndexed { i, u ->
-                o.write(fetchBytes(ctx, u, referer, ua))
-                val pct = (i + 1) * 100 / all.size
-                if (pct >= shown + 5) { shown = pct; progress("$pct%") }
-            }
+    }
+
+    private fun fetchAll(ctx: Context, p: Playlist, referer: String, ua: String, o: OutputStream, progress: (String) -> Unit) {
+        val all = listOfNotNull(p.init) + p.segments
+        var shown = -1
+        all.forEachIndexed { i, u ->
+            o.write(fetchBytes(ctx, u, referer, ua))
+            val pct = (i + 1) * 100 / all.size
+            if (pct >= shown + 5) { shown = pct; progress("$pct%") }
         }
     }
 

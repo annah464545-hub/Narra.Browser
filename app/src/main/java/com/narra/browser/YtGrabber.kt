@@ -162,30 +162,32 @@ object YtGrabber {
     }
 
     /** 再エンコードせずに、1本の mp4 にまとめる(時刻の早い方から順に書く) */
-    private fun mux(inputs: List<File>, out: File) {
+    fun mux(inputs: List<File>, out: File, stop: () -> Boolean = { cancelled }, fromZero: Boolean = false) {
         val extractors = ArrayList<MediaExtractor>()
         val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
+            val starts = LongArray(inputs.size)
             val tracks = inputs.map { f ->
                 val x = MediaExtractor()
                 extractors.add(x)
                 x.setDataSource(f.path)
                 if (x.trackCount == 0) throw IOException("データを読めません")
                 x.selectTrack(0)
+                if (fromZero) starts[extractors.size - 1] = x.sampleTime
                 muxer.addTrack(x.getTrackFormat(0))
             }
             muxer.start()
             val buf = ByteBuffer.allocate(8 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
             while (true) {
-                if (cancelled) throw IOException("中止しました")
+                if (stop()) throw IOException("中止しました")
                 val i = extractors.indices.filter { extractors[it].sampleTrackIndex >= 0 }
-                    .minByOrNull { extractors[it].sampleTime } ?: break
+                    .minByOrNull { extractors[it].sampleTime - starts[it] } ?: break
                 val x = extractors[i]
                 val size = x.readSampleData(buf, 0)
                 if (size < 0) break
                 val flags = if (x.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                info.set(0, size, x.sampleTime, flags)
+                info.set(0, size, (x.sampleTime - starts[i]).coerceAtLeast(0), flags)
                 muxer.writeSampleData(tracks[i], buf, info)
                 x.advance()
             }
