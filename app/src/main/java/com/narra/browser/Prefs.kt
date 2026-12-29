@@ -78,6 +78,12 @@ object Prefs {
     var hideRequestedWith: Boolean
         get() = sp.getBoolean("hide_xrw", true)
         set(v) { sp.edit().putBoolean("hide_xrw", v).apply() }
+    var blockBeacons: Boolean
+        get() = sp.getBoolean("block_beacon", true)
+        set(v) { sp.edit().putBoolean("block_beacon", v).apply() }
+    var blockWebRtcIp: Boolean
+        get() = sp.getBoolean("block_webrtc_ip", false)
+        set(v) { sp.edit().putBoolean("block_webrtc_ip", v).apply() }
     var blockThirdPartyCookies: Boolean
         get() = sp.getBoolean("block3pc", false)
         set(v) { sp.edit().putBoolean("block3pc", v).apply() }

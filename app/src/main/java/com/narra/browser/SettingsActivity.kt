@@ -258,6 +258,9 @@ class SettingsActivity : Activity() {
         switchRow("アプリ名のヘッダ(X-Requested-With)を送らない", "サイトに「アプリ内ブラウザ」と判断されにくくなります。Spotify の PC 表示で、アプリのインストールを促されるときなどに有効です。変更後はページを再読み込みしてください", Prefs.hideRequestedWith) { Prefs.hideRequestedWith = it }
         switchRow("サードパーティ Cookie をブロック", "オンにすると、ログインや一部の動画サイトが動かないことがあります", Prefs.blockThirdPartyCookies) { Prefs.blockThirdPartyCookies = it }
 
+        switchRow("追跡用の送信をブロック", "閲覧や操作を裏で通知する仕組み(sendBeacon と ping)を止めます。変更は、新しいタブかアプリの再起動後から有効です", Prefs.blockBeacons) { Prefs.blockBeacons = it }
+        switchRow("WebRTC の IP アドレス漏れを防ぐ", "通話やP2Pの仕組みから、端末の IP アドレスが伝わるのを抑えます。ビデオ通話などが使えなくなることがあります。変更は、新しいタブかアプリの再起動後から有効です", Prefs.blockWebRtcIp) { Prefs.blockWebRtcIp = it }
+
         header("Spotify(open.spotify.com)")
         switchRow("Spotify 専用レイアウト(実験的)", "PC 表示の Spotify を、スマホ向けの見た目にします(左のサイドバーを隠し、画面下にタブとスリープタイマーを置きます)。PC 表示のときだけ働きます。変更後はページを再読み込みしてください", Prefs.spotifyLayout) { Prefs.spotifyLayout = it }
 

@@ -1396,7 +1396,7 @@ class MainActivity : ComponentActivity() {
         t.handles.clear()
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
-            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*")))
+            t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, PrivacyGuard.script(), setOf("*")))
             t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, "Object.defineProperty(document,'visibilityState',{get:()=>'visible'});Object.defineProperty(document,'hidden',{get:()=>false});document.hasFocus=()=>true;var _p=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){if(window.__narraKeep&&window.innerWidth<600&&window.innerHeight<600)return;return _p.call(this)};['visibilitychange','blur','pagehide'].forEach(e=>{document.addEventListener(e,ev=>ev.stopImmediatePropagation(),true);window.addEventListener(e,ev=>ev.stopImmediatePropagation(),true)});", setOf("*")))
         } catch (_: Exception) { }
         try {

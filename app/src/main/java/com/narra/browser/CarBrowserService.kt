@@ -472,7 +472,7 @@ private class CarBrowserScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             SpotifyPlayerBridge({ json -> onSpotifyState(json) }, { showSpotifyPlayer() }), "NarraSpPlayer"
         )
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
-            WebViewCompat.addDocumentStartJavaScript(wv, UserScripts.PRIVACY_JS, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, PrivacyGuard.script(), setOf("*"))
         }
         applyUa(wv)
         wv.webViewClient = CarWebClient()
