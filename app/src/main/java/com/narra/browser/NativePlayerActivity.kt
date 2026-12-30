@@ -56,6 +56,7 @@ class NativePlayerActivity : android.app.Activity() {
     private lateinit var bar: LinearLayout
     private lateinit var btnQ: TextView
     private lateinit var btnSub: TextView
+    private lateinit var subtitleText: TextView
     private lateinit var btnPrev: TextView
     private lateinit var btnNext: TextView
     private lateinit var http: DefaultHttpDataSource.Factory
@@ -152,13 +153,19 @@ class NativePlayerActivity : android.app.Activity() {
         view.setBackgroundColor(0xFF000000.toInt())
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         view.setShowSubtitleButton(false)   // 代わりに、上のバーに「字幕」ボタンを置く
-        // 配信側の装飾を使うと、白地に白文字(白い枠だけ)になることがあるため、見た目を固定する
-        view.subtitleView?.apply {
-            setApplyEmbeddedStyles(false)
-            setApplyEmbeddedFontSizes(false)
-            setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0,
-                androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), null))
+        // 字幕は標準の表示を使わず、黒い下地の文字として自分で描く(下地の色を確実にするため)
+        val subText = TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0xFF000000.toInt()); textSize = 16f
+            gravity = Gravity.CENTER; setPadding(dp(8), dp(3), dp(8), dp(3))
+            isForceDarkAllowed = false
+            visibility = View.GONE
         }
+        view.subtitleView?.let { standard ->
+            standard.visibility = View.GONE
+            (standard.parent as android.view.ViewGroup).addView(subText, FrameLayout.LayoutParams(-2, -2,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(dp(8), 0, dp(8), dp(14)) })
+        }
+        subtitleText = subText
         view.setShowPreviousButton(false)
         view.setShowNextButton(false)
         view.controllerShowTimeoutMs = 3500
@@ -234,6 +241,11 @@ class NativePlayerActivity : android.app.Activity() {
                     Toast.makeText(this@NativePlayerActivity, "再生が止まりました($d)", Toast.LENGTH_LONG).show()
                     finishNow()
                 } else next(d)
+            }
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                val t = cueGroup.cues.mapNotNull { it.text?.toString()?.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                subtitleText.text = t
+                subtitleText.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
             }
             override fun onTracksChanged(tracks: Tracks) {
                 updateSubLabel(tracks)
