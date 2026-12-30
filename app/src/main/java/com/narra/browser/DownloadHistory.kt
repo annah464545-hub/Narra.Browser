@@ -93,12 +93,17 @@ object DownloadHistory {
         // Narra.Files には、開くフォルダの実際の場所を "open_dir" で渡す
         val path = folderPath(tree)
         if (path != null) {
-            val i = Intent().setClassName("com.narra.files", "com.narra.files.MainActivity")
+            // Android 13 以降は、相手の intent-filter に合わない呼び出しが届かないため、MAIN と LAUNCHER を付ける
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName("com.narra.files", "com.narra.files.MainActivity")
                 .putExtra("open_dir", path)
                 // 起動中の Narra.Files にも指定が届くように、上に開いた画面は閉じて一覧へ戻す
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (runCatching { act.startActivity(i) }.isSuccess) return
+            val result = runCatching { act.startActivity(i) }
+            if (result.isSuccess) { act.toast("Narra.Files で開きます: $path"); return }
+            // 原因が分かるように、失敗は画面に出す
+            act.toast("Narra.Files を呼び出せません: " + result.exceptionOrNull()?.javaClass?.simpleName)
         }
         if (view(null, DocumentsContract.Document.MIME_TYPE_DIR)) return
         runCatching { act.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
