@@ -94,6 +94,7 @@ object SaveTarget {
         try {
             (cr.openOutputStream(item) ?: throw IOException("ファイルを開けません")).use(write)
             if (tree == null) cr.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            DownloadHistory.add(ctx, name, tree)
         } catch (e: Exception) {
             runCatching { if (tree == null) cr.delete(item, null, null) else DocumentsContract.deleteDocument(cr, item) }
             throw e

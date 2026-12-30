@@ -1967,7 +1967,8 @@ class MainActivity : ComponentActivity() {
             req.addRequestHeader("User-Agent", ua ?: mobileUa())
             currentTab()?.url?.let { req.addRequestHeader("Referer", it) }
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            val id = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            DownloadHistory.add(this, name, null, id)
             toast(if (MediaGrabber.blockedByMetered(this)) "Wi-Fi 接続後にダウンロードします: $name" else "ダウンロードを開始: $name")
         } catch (e: Exception) {
             toast("ダウンロードできませんでした: " + (e.message ?: ""))
@@ -2066,12 +2067,15 @@ class MainActivity : ComponentActivity() {
         val host = t.pageHost
         val web = url.startsWith("http://") || url.startsWith("https://")
         val items = ArrayList<Pair<String, () -> Unit>>()
+        val toggles = HashMap<String, Boolean>()
         // 普段は隠す項目(テストモードと診断)。設定画面の題名「設定」を5回タップすると、メニューの「設定」の下に出る
         val hidden = ArrayList<Pair<String, () -> Unit>>()
         items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
         items.add("ブックマーク" to { showBookmarks() })
         val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
-        hidden.add((if (aaTest) "Android Auto テストモード（停車扱い）: ON → OFF" else "Android Auto テストモード（停車扱い）: OFF → ON") to {
+        val aaLabel = "Android Auto テストモード（停車扱い）"
+        toggles[aaLabel] = aaTest
+        hidden.add(aaLabel to {
             fun save(on: Boolean) {
                 getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", on).apply()
                 toast(if (on) "テストモード ON（停車扱い）" else "テストモード OFF")
@@ -2085,14 +2089,13 @@ class MainActivity : ComponentActivity() {
                 .show()
         })
         items.add("履歴" to { showHistory() })
-        items.add("ダウンロード" to {
-            try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
-        })
+        items.add("ダウンロード" to { DownloadHistory.show(this) })
         if (web && host != null) {
             val allowed = Prefs.isSiteAllowed(host)
             val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
-            else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
-            else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
+            else if (allowed) "このサイトの広告ブロック"
+            else "このサイトの広告ブロック(${t.blocked.get()}件)"
+            if (Prefs.adBlock) toggles[label] = !allowed
             // YouTube の動画ページでは「ネイティブで再生」に置き換える
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) {
                 items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
@@ -2109,7 +2112,7 @@ class MainActivity : ComponentActivity() {
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
-        AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+        AlertDialog.Builder(this).setAdapter(MenuRows(this, items.map { it.first }, toggles)) { _, i -> items[i].second() }.show()
     }
 
     /** メニューから: いま開いている YouTube の動画を、内蔵プレイヤーで再生する */

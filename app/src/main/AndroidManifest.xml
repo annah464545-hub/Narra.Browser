@@ -18,6 +18,10 @@
 
     <!-- Bitwarden が入っているかを確認する -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.x8bit.bitwarden" />
     </queries>
 
