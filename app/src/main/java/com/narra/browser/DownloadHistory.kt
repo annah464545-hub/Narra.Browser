@@ -6,6 +6,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,13 +65,17 @@ object DownloadHistory {
         b.show()
     }
 
-    /** 名前が Narra.Files のアプリを探す */
-    private fun narraFiles(ctx: Context): String? {
-        val pm = ctx.packageManager
-        val launchers = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return pm.queryIntentActivities(launchers, 0).firstOrNull {
-            it.loadLabel(pm).toString().replace(Regex("[ ._]"), "").equals("narrafiles", true)
-        }?.activityInfo?.packageName
+    /** 端末内のフォルダなら実際の場所を返す(クラウドなどは null) */
+    private fun folderPath(tree: String): String? {
+        if (tree.isEmpty())
+            return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+        val uri = Uri.parse(tree)
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val id = DocumentsContract.getTreeDocumentId(uri)
+        val volume = id.substringBefore(':')
+        val root = if (volume == "primary") Environment.getExternalStorageDirectory().absolutePath else "/storage/$volume"
+        val rest = id.substringAfter(':', "")
+        return if (rest.isEmpty()) root else "$root/$rest"
     }
 
     private fun openFolder(act: Activity, tree: String) {
@@ -85,15 +90,15 @@ object DownloadHistory {
             act.startActivity(i)
         }.isSuccess
 
-        val files = narraFiles(act)
-        if (files != null) {
-            if (view(files, DocumentsContract.Document.MIME_TYPE_DIR) || view(files, "resource/folder")) return
-            // フォルダの指定を受け付けない場合は、Narra.Files を開いて場所を知らせる
-            val launch = act.packageManager.getLaunchIntentForPackage(files)
-            if (launch != null && runCatching { act.startActivity(launch) }.isSuccess) {
-                act.toast("保存先: " + folderName(tree))
-                return
-            }
+        // Narra.Files には、開くフォルダの実際の場所を "open_dir" で渡す
+        val path = folderPath(tree)
+        if (path != null) {
+            val i = Intent().setClassName("com.narra.files", "com.narra.files.MainActivity")
+                .putExtra("open_dir", path)
+                // 開いている画面は閉じずに、一覧の画面を手前に出して指定を届ける
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            if (runCatching { act.startActivity(i) }.isSuccess) return
         }
         if (view(null, DocumentsContract.Document.MIME_TYPE_DIR)) return
         runCatching { act.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
