@@ -8,8 +8,22 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 
+/** スイッチの項目は押しても閉じないメニューを出す。他の項目は、閉じてから実行する */
+fun showSwitchMenu(ctx: Context, items: List<Pair<String, () -> Unit>>, toggles: Map<String, () -> Boolean>) {
+    val rows = MenuRows(ctx, items.map { it.first }, toggles)
+    val dialog = android.app.AlertDialog.Builder(ctx).setAdapter(rows, null).setNegativeButton("閉じる", null).show()
+    // 標準の動き(押すと閉じる)を差し替える
+    dialog.listView.setOnItemClickListener { _, _, i, _ ->
+        if (items[i].first !in toggles) dialog.dismiss()
+        items[i].second()
+        rows.notifyDataSetChanged()
+    }
+    // 確認の画面を閉じて戻ってきた時も、スイッチの状態を合わせる
+    dialog.listView.viewTreeObserver.addOnWindowFocusChangeListener { rows.notifyDataSetChanged() }
+}
+
 /** メニューの行。toggles に入っている項目は、右側にスイッチを出す */
-class MenuRows(ctx: Context, private val labels: List<String>, private val toggles: Map<String, Boolean>) :
+class MenuRows(ctx: Context, private val labels: List<String>, private val toggles: Map<String, () -> Boolean>) :
     ArrayAdapter<String>(ctx, android.R.layout.simple_list_item_1, labels) {
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val c = parent.context
@@ -19,9 +33,9 @@ class MenuRows(ctx: Context, private val labels: List<String>, private val toggl
             minimumHeight = c.dp(48)
             setPadding(c.dp(24), c.dp(8), c.dp(20), c.dp(8))
             addView(TextView(c).apply { text = label; textSize = 16f }, LinearLayout.LayoutParams(0, -2, 1f))
-            toggles[label]?.let { on ->
+            toggles[label]?.let { state ->
                 // 行全体で切り替えるので、スイッチ自体は押せないようにする
-                addView(Switch(c).apply { isChecked = on; isClickable = false; isFocusable = false })
+                addView(Switch(c).apply { isChecked = state(); isClickable = false; isFocusable = false })
             }
         }
     }

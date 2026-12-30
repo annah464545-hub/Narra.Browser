@@ -2067,20 +2067,20 @@ class MainActivity : ComponentActivity() {
         val host = t.pageHost
         val web = url.startsWith("http://") || url.startsWith("https://")
         val items = ArrayList<Pair<String, () -> Unit>>()
-        val toggles = HashMap<String, Boolean>()
+        val toggles = HashMap<String, () -> Boolean>()
         // 普段は隠す項目(テストモードと診断)。設定画面の題名「設定」を5回タップすると、メニューの「設定」の下に出る
         val hidden = ArrayList<Pair<String, () -> Unit>>()
         items.add("新しいタブ" to { openNewTab(Prefs.homepage) })
         items.add("ブックマーク" to { showBookmarks() })
         val aaTest = getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)
         val aaLabel = "Android Auto テストモード（停車扱い）"
-        toggles[aaLabel] = aaTest
+        toggles[aaLabel] = { getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false) }
         hidden.add(aaLabel to {
             fun save(on: Boolean) {
                 getSharedPreferences("narra", MODE_PRIVATE).edit().putBoolean("android_auto_test", on).apply()
                 toast(if (on) "テストモード ON（停車扱い）" else "テストモード OFF")
             }
-            if (aaTest) save(false)
+            if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("android_auto_test", false)) save(false)
             else AlertDialog.Builder(this)
                 .setTitle("Android Auto テストモード")
                 .setMessage("車速と停車の確認を省略して、車載画面にブラウザを表示します。\n\nパソコン上のDHUや、停車中の動作確認だけに使ってください。運転中は絶対に使用しないでください。確認が終わったらオフに戻してください。")
@@ -2095,7 +2095,7 @@ class MainActivity : ComponentActivity() {
             val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
             else if (allowed) "このサイトの広告ブロック"
             else "このサイトの広告ブロック(${t.blocked.get()}件)"
-            if (Prefs.adBlock) toggles[label] = !allowed
+            if (Prefs.adBlock) toggles[label] = { !Prefs.isSiteAllowed(host) }
             // YouTube の動画ページでは「ネイティブで再生」に置き換える
             if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) {
                 items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
@@ -2113,7 +2113,7 @@ class MainActivity : ComponentActivity() {
         items.add("VPN の切り替え" to { VpnSwitch.show(this) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
-        AlertDialog.Builder(this).setAdapter(MenuRows(this, items.map { it.first }, toggles)) { _, i -> items[i].second() }.show()
+        showSwitchMenu(this, items, toggles)
     }
 
     /** メニューから: いま開いている YouTube の動画を、内蔵プレイヤーで再生する */
