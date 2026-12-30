@@ -2084,9 +2084,7 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton("キャンセル", null)
                 .show()
         })
-        items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("履歴" to { showHistory() })
-        if (web) items.add("日本語に翻訳" to { t.webView?.loadUrl("https://translate.google.com/translate?sl=auto&tl=ja&u=" + android.net.Uri.encode(url)) })
         items.add("ダウンロード" to {
             try { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { toast("開けませんでした") }
         })
@@ -2095,8 +2093,10 @@ class MainActivity : ComponentActivity() {
             val label = if (!Prefs.adBlock) "広告ブロックは設定でオフです"
             else if (allowed) "このサイトの広告ブロック: OFF(タップでON)"
             else "このサイトの広告ブロック: ON・${t.blocked.get()}件ブロック(タップでOFF)"
-            // YouTube 専用の広告対策を使っている時は、切り替えるものが無いので出さない
-            if (!(Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host))) items.add(label to {
+            // YouTube の動画ページでは「ネイティブで再生」に置き換える
+            if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) {
+                items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
+            } else if (!(Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host))) items.add(label to {
                 if (Prefs.adBlock) { Prefs.toggleSiteAllowed(host); t.webView?.reload() }
             })
             hidden.add("ブロックした通信を見る(診断)" to { showBlockedLog(t) })
@@ -2104,10 +2104,8 @@ class MainActivity : ComponentActivity() {
             if (Prefs.youtubeMode != 0 && YoutubeAds.isYoutubeHost(host)) hidden.add("YouTube の診断ログを見る" to { showYtLog(t) })
             if (Prefs.spotifyAdMode != 0 && (host == "open.spotify.com" || host.endsWith(".spotify.com"))) hidden.add("Spotify 広告スキップの記録を見る" to { showSpotifyAdLog(t) })
             if (host == "open.spotify.com" || host.endsWith(".spotify.com")) hidden.add("Spotify 画面の構造をコピー" to { showSpotifyLayoutDump(t) })
-            if (YoutubeAds.isYoutubeHost(host) && YtNative.idFromUrl(url) != null) items.add("この動画をネイティブで再生(広告なし)" to { playNative(t, url) })
-            items.add("共有" to { shareText(url) })
-            items.add("リンクをコピー" to { copyText(url) })
         }
+        items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
