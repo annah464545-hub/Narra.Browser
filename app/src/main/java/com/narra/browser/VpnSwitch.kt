@@ -16,35 +16,52 @@ object VpnSwitch {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("narra", Context.MODE_PRIVATE)
 
-    private fun connected(ctx: Context): Boolean {
+    /** 今つながっている VPN の識別子。空なら未接続。つなぎ直すと値が変わる */
+    private fun vpnState(ctx: Context): String {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         @Suppress("DEPRECATION")
-        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        return cm.allNetworks
+            .filter { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+            .map { it.networkHandle }.sorted().joinToString(",")
     }
 
-    fun show(act: Activity) {
-        val on = connected(act)
-        val last = prefs(act).getInt("vpn_choice", 0)
+    private var seen: String? = null
+
+    /** 前回の確認から VPN の状態が変わっていれば true */
+    fun changed(ctx: Context): Boolean {
+        val now = vpnState(ctx)
+        val before = seen
+        seen = now
+        return before != null && before != now
+    }
+
+    fun show(act: Activity, reset: () -> Unit) {
+        val on = vpnState(act).isNotEmpty()
+        // 選択中の表示は「本アプリで最後に選んだもの」。VPN が無ければ必ず「オフ」
+        val checked = if (on) prefs(act).getInt("vpn_choice", 0) else 0
         AlertDialog.Builder(act)
-            .setTitle(if (on) "接続方法(VPN 接続中)" else "接続方法(VPN 未接続)")
-            // VPN がつながっていない時は「オフ」を選択中にする
-            .setSingleChoiceItems(NAMES, if (on) last else 0) { dialog, i ->
+            .setTitle(if (on) "接続方法(端末は VPN 接続中)" else "接続方法(VPN 未接続)")
+            .setSingleChoiceItems(NAMES, checked) { dialog, i ->
                 dialog.dismiss()
-                select(act, i, last, on)
+                select(act, i, on, reset)
             }
+            .setNeutralButton("Spotify の接続をリセット") { _, _ -> reset() }
             .setNegativeButton("閉じる", null)
             .show()
     }
 
-    private fun select(act: Activity, choice: Int, last: Int, on: Boolean) {
+    private fun select(act: Activity, choice: Int, on: Boolean, reset: () -> Unit) {
         if (choice == 0) {
-            if (!on) { act.toast("VPN は接続されていません"); return }
-            act.toast("開いた画面で切断してください")
-            if (!open(act, PACKAGES[last])) runCatching { act.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+            prefs(act).edit().putInt("vpn_choice", 0).apply()
+            if (!on) { reset(); return }
+            // どのアプリの VPN かは判別できないので、端末の VPN 設定を開く
+            act.toast("接続中の VPN を切断してください(広告ブロックアプリの場合もあります)")
+            runCatching { act.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                .onFailure { act.toast("VPN 設定を開けませんでした") }
             return
         }
-        prefs(act).edit().putInt("vpn_choice", choice).apply()
         if (open(act, PACKAGES[choice])) {
+            prefs(act).edit().putInt("vpn_choice", choice).apply()
             act.toast("${NAMES[choice]} の画面で接続してください")
         } else {
             act.toast("${NAMES[choice]} が入っていません。インストール画面を開きます")

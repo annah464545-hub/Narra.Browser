@@ -1597,6 +1597,28 @@ class MainActivity : ComponentActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !Prefs.blockThirdPartyCookies)
             installScripts(t, wv)
         }
+        // VPN のアプリから戻った時などに、状態が変わっていれば Spotify を接続し直す
+        if (VpnSwitch.changed(this)) resetSpotifyConnection(false)
+    }
+
+    /** Spotify のタブの通信キャッシュと Service Worker を消して読み込み直す(ログインは残る) */
+    private fun resetSpotifyConnection(manual: Boolean) {
+        var count = 0
+        for (t in tabs) {
+            val wv = t.webView ?: continue
+            val host = Uri.parse(wv.url ?: continue).host ?: continue
+            if (host != "spotify.com" && !host.endsWith(".spotify.com")) continue
+            wv.clearCache(true)
+            wv.evaluateJavascript(
+                "(function(){var done=false;function go(){if(!done){done=true;location.reload();}}" +
+                "setTimeout(go,3000);(async function(){try{" +
+                "var r=await navigator.serviceWorker.getRegistrations();await Promise.all(r.map(function(x){return x.unregister();}));" +
+                "var k=await caches.keys();await Promise.all(k.map(function(x){return caches.delete(x);}));" +
+                "}catch(e){}go();})();})()", null)
+            count++
+        }
+        if (count > 0) toast("Spotify を接続し直しています")
+        else if (manual) toast("開いている Spotify のタブがありません")
     }
 
     override fun onPause() {
@@ -2110,7 +2132,7 @@ class MainActivity : ComponentActivity() {
         }
         items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
-        items.add("VPN の切り替え" to { VpnSwitch.show(this) })
+        items.add("VPN の切り替え" to { VpnSwitch.show(this) { resetSpotifyConnection(true) } })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
         showSwitchMenu(this, items, toggles)
