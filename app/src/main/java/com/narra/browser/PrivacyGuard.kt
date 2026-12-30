@@ -32,5 +32,5 @@ object PrivacyGuard {
 
     fun script(): String = UserScripts.PRIVACY_JS + ";\n" +
         (if (Prefs.blockBeacons) BEACON else "") +
-        (if (Prefs.blockWebRtcIp) WEBRTC else "")
+        (if (Prefs.blockWebRtcIp) WEBRTC else "") + ";\n" + YtFullscreen.JS
 }
