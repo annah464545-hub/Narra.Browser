@@ -55,6 +55,7 @@ class NativePlayerActivity : android.app.Activity() {
     private lateinit var status: TextView
     private lateinit var bar: LinearLayout
     private lateinit var btnQ: TextView
+    private lateinit var btnSub: TextView
     private lateinit var btnPrev: TextView
     private lateinit var btnNext: TextView
     private lateinit var http: DefaultHttpDataSource.Factory
@@ -95,6 +96,40 @@ class NativePlayerActivity : android.app.Activity() {
 
     private fun maxH() = sp.getInt("maxH", 1080)
 
+    /** 縦画面では、カメラの穴にかからないように下げる */
+    private fun placeTop() {
+        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val top = if (portrait) dp(52) else 64
+        (bar.layoutParams as FrameLayout.LayoutParams).topMargin = top
+        (status.layoutParams as FrameLayout.LayoutParams).topMargin = if (portrait) top + dp(48) else top
+        bar.requestLayout(); status.requestLayout()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        placeTop()
+    }
+
+    private fun updateSubLabel(tracks: Tracks) {
+        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        btnSub.text = if (text.isEmpty()) "字幕なし" else if (text.any { it.isSelected }) "字幕 ON" else "字幕 OFF"
+    }
+
+    private fun toggleSubtitles() {
+        val p = player ?: return
+        val text = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        if (text.isEmpty()) { Toast.makeText(this, "この動画には字幕がありません", Toast.LENGTH_SHORT).show(); return }
+        val b = p.trackSelectionParameters.buildUpon()
+        if (text.any { it.isSelected }) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        else {
+            // 日本語があれば日本語、なければ最初の字幕を出す
+            val langs = text.mapNotNull { it.mediaTrackGroup.getFormat(0).language }
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            b.setPreferredTextLanguage(langs.firstOrNull { it.startsWith("ja") } ?: langs.firstOrNull())
+        }
+        p.trackSelectionParameters = b.build()
+    }
+
     private fun label(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0x99000000.toInt()); textSize = 13f
@@ -116,12 +151,12 @@ class NativePlayerActivity : android.app.Activity() {
         val view = PlayerView(this)
         view.setBackgroundColor(0xFF000000.toInt())
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-        view.setShowSubtitleButton(true)
+        view.setShowSubtitleButton(false)   // 代わりに、上のバーに「字幕」ボタンを置く
         // 配信側の装飾を使うと、白地に白文字(白い枠だけ)になることがあるため、見た目を固定する
         view.subtitleView?.apply {
             setApplyEmbeddedStyles(false)
             setApplyEmbeddedFontSizes(false)
-            setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0x99000000.toInt(), 0,
+            setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0,
                 androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), null))
         }
         view.setShowPreviousButton(false)
@@ -139,8 +174,10 @@ class NativePlayerActivity : android.app.Activity() {
         btnPrev = label("◀ 前へ").apply { setOnClickListener { playPrev() } }
         btnQ = label("画質").apply { setOnClickListener { chooseQuality() } }
         btnNext = label("次へ ▶").apply { setOnClickListener { playNext() } }
-        for (b in listOf(btnPrev, btnQ, btnNext)) bar.addView(b, LinearLayout.LayoutParams(-2, -2).apply { setMargins(8, 0, 8, 0) })
+        btnSub = label("字幕").apply { setOnClickListener { toggleSubtitles() } }
+        for (b in listOf(btnPrev, btnQ, btnSub, btnNext)) bar.addView(b, LinearLayout.LayoutParams(-2, -2).apply { setMargins(8, 0, 8, 0) })
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(24, 64, 120, 0) })
+        placeTop()
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             bar.visibility = if (v == View.VISIBLE) View.VISIBLE else View.GONE
         })
@@ -199,6 +236,7 @@ class NativePlayerActivity : android.app.Activity() {
                 } else next(d)
             }
             override fun onTracksChanged(tracks: Tracks) {
+                updateSubLabel(tracks)
                 val sel = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
                 val l = sel.firstOrNull()?.mediaTrackGroup?.getFormat(0)?.language
                 if (!l.isNullOrEmpty()) sp.edit().putString("subLang", l).apply()
