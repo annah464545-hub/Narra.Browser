@@ -18,6 +18,10 @@ object Prefs {
     var downloadOnMobile: Boolean
         get() = sp.getBoolean("dl_on_mobile", false)
         set(v) { sp.edit().putBoolean("dl_on_mobile", v).apply() }
+    /** 従量制の Wi-Fi(テザリングなど)を、通常の Wi-Fi として扱うか */
+    var meteredWifiOk: Boolean
+        get() = sp.getBoolean("dl_metered_wifi", false)
+        set(v) { sp.edit().putBoolean("dl_metered_wifi", v).apply() }
     var adBlock: Boolean
         get() = sp.getBoolean("adblock", true)
         set(v) { sp.edit().putBoolean("adblock", v).apply() }
