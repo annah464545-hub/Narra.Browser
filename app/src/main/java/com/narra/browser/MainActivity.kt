@@ -2110,6 +2110,7 @@ class MainActivity : ComponentActivity() {
         }
         items.add("Bluetooth の音ズレ補正" to { showVideoDelayDialog() })
         items.add("アドオン(ユーザースクリプト)" to { startActivity(Intent(this, UserScriptsActivity::class.java)) })
+        items.add("VPN の切り替え" to { VpnSwitch.show(this) })
         items.add("設定" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (getSharedPreferences("narra", MODE_PRIVATE).getBoolean("show_hidden_menu", false)) items.addAll(hidden)
         AlertDialog.Builder(this).setAdapter(MenuRows(this, items.map { it.first }, toggles)) { _, i -> items[i].second() }.show()
