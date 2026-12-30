@@ -198,9 +198,7 @@ class SettingsActivity : Activity() {
         val labels = choices.map { it.second }.toTypedArray()
         val sel = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
         actionRow("YouTube の広告対策", labels[sel]) {
-            AlertDialog.Builder(this).setTitle("YouTube の広告対策(変更後はページを再読み込み)")
-                .setSingleChoiceItems(labels, sel) { d, i -> Prefs.youtubeMode = choices[i].first; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
+            chooseOne("YouTube の広告対策(変更後はページを再読み込み)", labels, sel) { i -> Prefs.youtubeMode = choices[i].first; build() }
         }
         if (cur != 0) {
             switchRow("広告中のメッセージを表示", "広告を黒い画面で隠している間、「広告をスキップ中…」と表示します。オフにすると、黒いだけの画面になります。変更後はページを再読み込みしてください", Prefs.ytAdText) { Prefs.ytAdText = it }
@@ -213,17 +211,13 @@ class SettingsActivity : Activity() {
                 val waitVals = intArrayOf(5, 8, 12, 0)
                 val waitNames = arrayOf("5秒", "8秒", "12秒", "切り替えない(ブラウザ内だけで再生)")
                 actionRow("ブラウザ優先: 内蔵プレイヤーに切り替えるまでの待ち", waitNames[waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }]) {
-                    AlertDialog.Builder(this).setTitle("読み込み待ちが続いたら、内蔵プレイヤーに切り替える(変更後はページを再読み込み)")
-                        .setSingleChoiceItems(waitNames, waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }) { d, i -> Prefs.ytNativeWaitSec = waitVals[i]; d.dismiss(); build() }
-                        .setNegativeButton("キャンセル", null).show()
+                    chooseOne("読み込み待ちが続いたら、内蔵プレイヤーに切り替える(変更後はページを再読み込み)", waitNames, waitVals.indexOf(Prefs.ytNativeWaitSec).let { if (it < 0) 1 else it }) { i -> Prefs.ytNativeWaitSec = waitVals[i]; build() }
                 }
                 }
                 val noadVals = intArrayOf(3, 2, 1, 0)
                 val noadNames = arrayOf("両方(おすすめ)", "AdGuard 方式(スマホ版向け)", "uBlock 方式(広告なしの印)", "使わない")
                 actionRow("広告を出させない要求の書き換え", noadNames[noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }]) {
-                    AlertDialog.Builder(this).setTitle("広告を出させない書き換え(変更後はページを再読み込み)")
-                        .setSingleChoiceItems(noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { d, i -> Prefs.ytNoAdMethod = noadVals[i]; d.dismiss(); build() }
-                        .setNegativeButton("キャンセル", null).show()
+                    chooseOne("広告を出させない書き換え(変更後はページを再読み込み)", noadNames, noadVals.indexOf(Prefs.ytNoAdMethod).let { if (it < 0) 0 else it }) { i -> Prefs.ytNoAdMethod = noadVals[i]; build() }
                 }
                 if (cur == 8) {
                 switchRow("広告データの除去(軽量)", "動画情報から広告のデータを取り除き、広告が表示されないようにします(早送りされる広告を減らします)。通信の書き換えなどの重い処理はしません。変更後はページを再読み込みしてください", Prefs.ytLitePrune) { Prefs.ytLitePrune = it }
@@ -238,13 +232,11 @@ class SettingsActivity : Activity() {
         val spLabels = arrayOf(
             "オフ",
             "おすすめ: 広告の音声を無音に差し替え、取りこぼした広告は音を消して16倍速で早送り",
-            "無音への差し替え＋早送り＋広告の最後の位置へ移動(実験的)",
-            "無音への差し替え＋16倍速のみ(音は消さない。ミュートで不具合が出るとき用)"
+            "実験的: 無音への差し替え＋早送り＋広告の最後の位置へ移動",
+            "音を消さない: 無音への差し替え＋16倍速のみ(ミュートで不具合が出るとき用)"
         )
         actionRow("Spotify の広告のスキップ(実験的)", spLabels[Prefs.spotifyAdMode.coerceIn(0, 3)]) {
-            AlertDialog.Builder(this).setTitle("Spotify の広告のスキップ(変更後は Spotify のページを再読み込み)")
-                .setSingleChoiceItems(spLabels, Prefs.spotifyAdMode.coerceIn(0, 3)) { d, i -> Prefs.spotifyAdMode = i; d.dismiss(); build() }
-                .setNegativeButton("キャンセル", null).show()
+            chooseOne("Spotify の広告のスキップ(変更後は Spotify のページを再読み込み)", spLabels, Prefs.spotifyAdMode.coerceIn(0, 3)) { i -> Prefs.spotifyAdMode = i; build() }
         }
 
         switchRow("曲送り中の端末ミュート(雑音対策)", "曲や動画の切り替えの間だけ、端末のメディア音量を一時的にミュートして、出だしの雑音を消します。音が出なくなる場合はオフにしてください。変更後はページを再読み込みしてください", Prefs.skipDeviceMute) { Prefs.skipDeviceMute = it; if (!it) SkipMute.off() }
@@ -275,9 +267,7 @@ class SettingsActivity : Activity() {
         header("ブラウザ")
         actionRow("検索エンジン", Prefs.engines[Prefs.searchEngine.coerceIn(0, Prefs.engines.size - 1)].first) {
             val names = Prefs.engines.map { it.first }.toTypedArray()
-            AlertDialog.Builder(this).setTitle("検索エンジン")
-                .setSingleChoiceItems(names, Prefs.searchEngine) { d, i -> Prefs.searchEngine = i; d.dismiss(); build() }
-                .show()
+            chooseOne("検索エンジン", names, Prefs.searchEngine) { i -> Prefs.searchEngine = i; build() }
         }
         actionRow("ホームページ", Prefs.homepage) {
             promptText("ホームページ", Prefs.homepage, "https://", false) { v ->

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.util.TypedValue
@@ -12,6 +13,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -42,6 +45,66 @@ fun Context.flatButton(label: String, onClick: () -> Unit): TextView {
     tv.isClickable = true
     tv.setOnClickListener { onClick() }
     return tv
+}
+
+/**
+ * 1つ選ぶダイアログ。「名前: 説明」の形の項目は、太字の名前と小さい説明に分け、
+ * 丸印は名前の行の横にそろえる
+ */
+fun Activity.chooseOne(title: String, labels: Array<String>, selected: Int, onPick: (Int) -> Unit) {
+    val note = title.indexOf("(変更後")
+    val b = AlertDialog.Builder(this).setTitle(if (note < 0) title else title.substring(0, note))
+        .setNegativeButton("キャンセル", null)
+    val ctx = b.context
+    val list = LinearLayout(ctx)
+    list.orientation = LinearLayout.VERTICAL
+    list.setPadding(dp(16), dp(4), dp(20), dp(4))
+    if (note >= 0) {
+        val n = TextView(ctx)
+        n.text = title.substring(note).removeSurrounding("(", ")")
+        n.textSize = 12f
+        n.setTextColor(Ui.SUB)
+        n.setPadding(dp(8), 0, 0, dp(4))
+        list.addView(n)
+    }
+    var dialog: AlertDialog? = null
+    val out = TypedValue()
+    ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+    labels.forEachIndexed { i, label ->
+        val row = LinearLayout(ctx)
+        row.gravity = Gravity.TOP
+        row.setPadding(0, dp(10), 0, dp(10))
+        row.setBackgroundResource(out.resourceId)
+        val radio = RadioButton(ctx)
+        radio.isChecked = i == selected
+        radio.isClickable = false
+        radio.isFocusable = false
+        row.addView(radio, LinearLayout.LayoutParams(dp(40), dp(32)))
+        val texts = LinearLayout(ctx)
+        texts.orientation = LinearLayout.VERTICAL
+        val name = TextView(ctx)
+        name.text = label.substringBefore(": ")
+        name.textSize = 16f
+        name.setTypeface(null, Typeface.BOLD)
+        name.setPadding(0, dp(5), 0, 0)
+        texts.addView(name)
+        val desc = label.substringAfter(": ", "")
+        if (desc.isNotEmpty()) {
+            val sub = TextView(ctx)
+            sub.text = desc
+            sub.textSize = 13f
+            sub.setTextColor(Ui.SUB)
+            sub.setPadding(0, dp(2), 0, 0)
+            texts.addView(sub)
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.contentDescription = label + if (i == selected) " (選択中)" else ""
+        row.setOnClickListener { dialog?.dismiss(); onPick(i) }
+        list.addView(row)
+    }
+    val scroll = ScrollView(ctx)
+    scroll.addView(list)
+    dialog = b.setView(scroll).show()
 }
 
 /** 1行入力のダイアログ */

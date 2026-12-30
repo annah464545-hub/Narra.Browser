@@ -5,6 +5,18 @@ import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -48,6 +60,36 @@ object DownloadHistory {
         return ""
     }
 
+    /** 項目の先頭に赤い「-」を付け、折り返した行は字下げする */
+    private class DashSpan(private val unit: Int) : LeadingMarginSpan {
+        override fun getLeadingMargin(first: Boolean) = unit * 18
+        override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
+                                       text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
+            if ((text as Spanned).getSpanStart(this) != start) return
+            val color = p.color
+            val style = p.style
+            p.color = Color.RED
+            p.style = Paint.Style.FILL
+            val y = baseline + p.ascent() * 0.4f
+            val a = x.toFloat()
+            val b = a + dir * unit * 10
+            c.drawRect(minOf(a, b), y - unit * 1.5f, maxOf(a, b), y + unit * 1.5f, p)
+            p.color = color
+            p.style = style
+        }
+    }
+
+    /** ファイル名は太字、日時と保存先は小さい灰色の文字にする */
+    private fun entry(act: Activity, name: String, info: String): CharSequence {
+        val s = SpannableString(name + "\n" + info)
+        val flag = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        s.setSpan(DashSpan(act.dp(1)), 0, s.length, flag)
+        s.setSpan(StyleSpan(Typeface.BOLD), 0, name.length, flag)
+        s.setSpan(RelativeSizeSpan(0.8f), name.length + 1, s.length, flag)
+        s.setSpan(ForegroundColorSpan(Ui.SUB), name.length + 1, s.length, flag)
+        return s
+    }
+
     fun show(act: Activity) {
         val list = load(act)
         val items = (0 until list.length()).map { list.getJSONObject(it) }
@@ -56,13 +98,18 @@ object DownloadHistory {
         if (items.isEmpty()) b.setMessage("まだ履歴がありません。")
         else {
             b.setItems(items.map {
-                it.getString("name") + "\n" + date.format(Date(it.getLong("time"))) + " ・" +
-                    folderName(it.getString("tree")) + status(act, it.getLong("id"))
+                entry(act, it.getString("name"), date.format(Date(it.getLong("time"))) + " ・" +
+                    folderName(it.getString("tree")) + status(act, it.getLong("id")))
             }.toTypedArray()) { _, i -> openFolder(act, items[i].getString("tree")) }
             // 消すのは履歴だけで、ファイルは残る
             b.setNeutralButton("履歴を消去") { _, _ -> prefs(act).edit().remove(KEY).apply() }
         }
-        b.show()
+        val dialog = b.show()
+        // 項目の境目が分かるように区切り線を入れる
+        dialog.listView?.let {
+            it.divider = ColorDrawable(0x44FFFFFF)
+            it.dividerHeight = act.dp(1)
+        }
     }
 
     /** 端末内のフォルダなら実際の場所を返す(クラウドなどは null) */
