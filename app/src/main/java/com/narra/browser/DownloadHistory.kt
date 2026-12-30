@@ -95,9 +95,9 @@ object DownloadHistory {
         if (path != null) {
             val i = Intent().setClassName("com.narra.files", "com.narra.files.MainActivity")
                 .putExtra("open_dir", path)
-                // 開いている画面は閉じずに、一覧の画面を手前に出して指定を届ける
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                // 起動中の Narra.Files にも指定が届くように、上に開いた画面は閉じて一覧へ戻す
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (runCatching { act.startActivity(i) }.isSuccess) return
         }
         if (view(null, DocumentsContract.Document.MIME_TYPE_DIR)) return
