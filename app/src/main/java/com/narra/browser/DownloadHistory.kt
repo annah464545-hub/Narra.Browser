@@ -92,7 +92,9 @@ object DownloadHistory {
 
         // Narra.Files には、開くフォルダの実際の場所を "open_dir" で渡す
         val path = folderPath(tree)
-        if (path != null) {
+        // 入っていない場合は、何も表示せずに端末のファイルアプリで開く
+        val installed = act.packageManager.getLaunchIntentForPackage("com.narra.files") != null
+        if (path != null && installed) {
             // Android 13 以降は、相手の intent-filter に合わない呼び出しが届かないため、MAIN と LAUNCHER を付ける
             val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName("com.narra.files", "com.narra.files.MainActivity")
