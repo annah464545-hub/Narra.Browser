@@ -60,20 +60,18 @@ object DownloadHistory {
         return ""
     }
 
-    /** 項目の先頭に赤い「-」を付け、折り返した行は字下げする */
-    private class DashSpan(private val unit: Int) : LeadingMarginSpan {
+    /** 項目の先頭に白い「・」を付け、折り返した行は字下げする */
+    private class DotSpan(private val unit: Int) : LeadingMarginSpan {
         override fun getLeadingMargin(first: Boolean) = unit * 18
         override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
                                        text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?) {
             if ((text as Spanned).getSpanStart(this) != start) return
             val color = p.color
             val style = p.style
-            p.color = Color.RED
+            p.color = Color.WHITE
             p.style = Paint.Style.FILL
             val y = baseline + p.ascent() * 0.4f
-            val a = x.toFloat()
-            val b = a + dir * unit * 10
-            c.drawRect(minOf(a, b), y - unit * 1.5f, maxOf(a, b), y + unit * 1.5f, p)
+            c.drawCircle(x + dir * unit * 5f, y, unit * 3.5f, p)
             p.color = color
             p.style = style
         }
@@ -83,7 +81,7 @@ object DownloadHistory {
     private fun entry(act: Activity, name: String, info: String): CharSequence {
         val s = SpannableString(name + "\n" + info)
         val flag = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        s.setSpan(DashSpan(act.dp(1)), 0, s.length, flag)
+        s.setSpan(DotSpan(act.dp(1)), 0, s.length, flag)
         s.setSpan(StyleSpan(Typeface.BOLD), 0, name.length, flag)
         s.setSpan(RelativeSizeSpan(0.8f), name.length + 1, s.length, flag)
         s.setSpan(ForegroundColorSpan(Ui.SUB), name.length + 1, s.length, flag)

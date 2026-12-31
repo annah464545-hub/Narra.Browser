@@ -85,6 +85,7 @@ fun Activity.chooseOne(title: String, labels: Array<String>, selected: Int, onPi
         val name = TextView(ctx)
         name.text = label.substringBefore(": ")
         name.textSize = 16f
+        name.setTextColor(Ui.TEXT)
         name.setTypeface(null, Typeface.BOLD)
         name.setPadding(0, dp(5), 0, 0)
         texts.addView(name)
