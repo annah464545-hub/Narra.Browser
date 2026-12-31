@@ -216,7 +216,7 @@ class NativePlayerActivity : android.app.Activity() {
 
         // 始まりを早くするため、再生に必要な最小の読み込み量を小さくする
         val lc = DefaultLoadControl.Builder().setBufferDurationsMs(15000, 60000, 1000, 2000).build()
-        val p = ExoPlayer.Builder(this).setLoadControl(lc).build()
+        val p = ExoPlayer.Builder(this).setLoadControl(lc).setHandleAudioBecomingNoisy(true).build()
         player = p
         view.player = p
         val lang = sp.getString("subLang", "") ?: ""

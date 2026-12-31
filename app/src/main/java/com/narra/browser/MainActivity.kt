@@ -4456,6 +4456,7 @@ internal fun narraSession(context: android.content.Context): android.media.sessi
         )
     )
     sharedSession = ms
+    BtAutoPlay.start(app, ms)
     return ms
 }
 
