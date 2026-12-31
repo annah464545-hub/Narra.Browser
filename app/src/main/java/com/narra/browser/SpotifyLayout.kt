@@ -616,7 +616,7 @@ try{
     var its=m.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]'), out=[], i;
     if(!its.length) its=m.querySelectorAll('button,a[href],[tabindex="0"],[tabindex="-1"]');
     var arr=[];
-    for(i=0;i<its.length;i++){ if(itemLabel(its[i])) arr.push(its[i]); }
+    for(i=0;i<its.length;i++){ var lb=itemLabel(its[i]); if(lb && !/デスクトップアプリ|desktop app/i.test(lb)) arr.push(its[i]); }
     // 入れ子のときは、内側の項目を残す
     for(i=0;i<arr.length;i++){
       var inner=false;

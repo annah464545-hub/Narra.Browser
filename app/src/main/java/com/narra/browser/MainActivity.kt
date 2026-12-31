@@ -1417,6 +1417,8 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) { }
         }
         try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyDump.JS, SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
+        try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, AppPromo.SPOTIFY_JS, SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
+        if (Prefs.hideAppPromo) try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, AppPromo.JS, setOf("*"))) } catch (_: Exception) { }
         if (t.desktop && Prefs.spotifyLayout) {
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyLayout.js(Prefs.spotifyLayoutWidth), SpotifyLayout.ORIGINS)) } catch (_: Exception) { }
             try { t.handles.add(WebViewCompat.addDocumentStartJavaScript(wv, SpotifyPlayerJs.JS, SpotifyLayout.ORIGINS)) } catch (_: Exception) { }

@@ -302,6 +302,7 @@ class SettingsActivity : Activity() {
         switchRow("テザリングの Wi-Fi も通常の Wi-Fi 扱いにする", "Android が従量制と判断した Wi-Fi でもダウンロードします。テザリング元のスマートフォンの通信量を使います", Prefs.meteredWifiOk) { Prefs.meteredWifiOk = it }
 
         header("プライバシー")
+        switchRow("アプリの案内を隠す", "「アプリをダウンロード」「アプリで開く」などのポップアップやバナーを隠します。必要な画面まで消える場合はオフにしてください。変更は、新しいタブかアプリの再起動後から有効です", Prefs.hideAppPromo) { Prefs.hideAppPromo = it }
         switchRow("トラッキング用パラメータを除去", "utm_ や fbclid など、ページ移動時の追跡用の印を URL から取り除きます", Prefs.trackingRemoval) { Prefs.trackingRemoval = it }
         switchRow("AMP を通常ページへ", "AMP のキャッシュ表示を、元のサイトに戻します", Prefs.deAmp) { Prefs.deAmp = it }
         switchRow("アプリ名のヘッダ(X-Requested-With)を送らない", "サイトに「アプリ内ブラウザ」と判断されにくくなります。Spotify の PC 表示で、アプリのインストールを促されるときなどに有効です。変更後はページを再読み込みしてください", Prefs.hideRequestedWith) { Prefs.hideRequestedWith = it }

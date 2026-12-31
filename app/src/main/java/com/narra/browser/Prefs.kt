@@ -25,6 +25,10 @@ object Prefs {
     var adBlock: Boolean
         get() = sp.getBoolean("adblock", true)
         set(v) { sp.edit().putBoolean("adblock", v).apply() }
+    /** アプリのダウンロードを促す表示を隠すか */
+    var hideAppPromo: Boolean
+        get() = sp.getBoolean("hide_app_promo", true)
+        set(v) { sp.edit().putBoolean("hide_app_promo", v).apply() }
     var trackingRemoval: Boolean
         get() = sp.getBoolean("tracking", true)
         set(v) { sp.edit().putBoolean("tracking", v).apply() }
