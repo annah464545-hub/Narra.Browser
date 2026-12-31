@@ -21,6 +21,8 @@ import java.util.Date
 import java.util.Locale
 
 class SettingsActivity : Activity() {
+    private val REQ_EXPORT = 9201
+    private val REQ_IMPORT = 9202
     private lateinit var list: LinearLayout
     private lateinit var filterInfo: TextView
     private lateinit var ytRulesInfo: TextView
@@ -172,6 +174,45 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun pickFile(action: String, request: Int, name: String?) {
+        // 読み込み側は、端末によって JSON の種類の判定が違うので、すべての種類を選べるようにする
+        val intent = Intent(action).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(if (name == null) "*/*" else "application/json")
+        if (name != null) intent.putExtra(Intent.EXTRA_TITLE, name)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, request)
+        } catch (_: Exception) {
+            toast("ファイルを選ぶアプリがありません")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == REQ_EXPORT) {
+            val ok = runCatching { Backup.export(this, uri) }.isSuccess
+            toast(if (ok) "書き出しました" else "書き出しに失敗しました")
+        } else if (requestCode == REQ_IMPORT) {
+            if (runCatching { Backup.import(this, uri) }.isFailure) {
+                toast("読み込めませんでした。書き出したファイルか確認してください")
+                return
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("読み込みました")
+                .setMessage("反映するためにアプリを再起動します。")
+                .setCancelable(false)
+                .setPositiveButton("再起動") { _, _ ->
+                    startActivity(Intent.makeRestartActivityTask(android.content.ComponentName(this, MainActivity::class.java)))
+                    Runtime.getRuntime().exit(0)
+                }
+                .show()
+        }
+    }
+
     private fun filterText(): String {
         val t = Prefs.filtersUpdated
         val last = if (t == 0L) "未更新(内蔵リストのみ)" else "最終更新 " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(t))
@@ -240,6 +281,20 @@ class SettingsActivity : Activity() {
         }
 
         switchRow("曲送り中の端末ミュート(雑音対策)", "曲や動画の切り替えの間だけ、端末のメディア音量を一時的にミュートして、出だしの雑音を消します。音が出なくなる場合はオフにしてください。変更後はページを再読み込みしてください", Prefs.skipDeviceMute) { Prefs.skipDeviceMute = it; if (!it) SkipMute.off() }
+
+        header("バックアップ")
+        actionRow("設定を書き出す(エクスポート)", "設定・ブックマーク・履歴・ユーザースクリプトをファイルに保存します。ログイン情報(Cookie)は含みません。暗号化しないので、人に渡さないでください") {
+            val date = SimpleDateFormat("yyyyMMdd", Locale.JAPAN).format(Date())
+            pickFile(Intent.ACTION_CREATE_DOCUMENT, REQ_EXPORT, "narra-backup-$date.json")
+        }
+        actionRow("設定を読み込む(インポート)", "書き出したファイルの内容に置き換えます") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("設定を読み込みますか?")
+                .setMessage("今の設定・ブックマーク・履歴・ユーザースクリプトは置き換わります。ファイル内のスクリプトはサイト上で動くため、自分で書き出したファイルだけを読み込んでください。")
+                .setPositiveButton("ファイルを選ぶ") { _, _ -> pickFile(Intent.ACTION_OPEN_DOCUMENT, REQ_IMPORT, null) }
+                .setNegativeButton("キャンセル", null)
+                .show()
+        }
 
         header("ダウンロード")
         switchRow("モバイル通信でもダウンロードする", "オフの間のダウンロードは、Wi-Fi などの接続を待って始めます", Prefs.downloadOnMobile) { Prefs.downloadOnMobile = it }
