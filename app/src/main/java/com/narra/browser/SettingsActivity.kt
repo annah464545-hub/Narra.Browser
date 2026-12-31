@@ -344,7 +344,9 @@ class SettingsActivity : Activity() {
         }
 
         header("このアプリについて")
-        actionRow("Narra Browser", "バージョン 1.7.1 ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
+        // 版数はビルド設定(versionName)から読む。先頭の "v" は表示しない
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()?.removePrefix("v") ?: "不明"
+        actionRow("Narra Browser", "バージョン $version ／ 表示エンジンは端末の Android System WebView(Chromium)です") { }
     }
 
     private fun ytRulesText(): String {

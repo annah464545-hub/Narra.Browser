@@ -11,7 +11,7 @@ android {
         applicationId = "com.narra.browser"
         minSdk = 29
         targetSdk = 35
-        versionCode = 332
+        versionCode = 333
         versionName = "v1.0.0"
     }
 
