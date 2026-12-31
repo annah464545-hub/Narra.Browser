@@ -2048,21 +2048,34 @@ class MainActivity : ComponentActivity() {
         val grid = android.widget.GridLayout(this).apply { columnCount = 2; setPadding(24,24,24,24); layoutParams = android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT) }
         val scroll = android.widget.ScrollView(this).apply { addView(grid) }
         lateinit var d: AlertDialog
+        // タブを閉じた後は一覧を開いたまま、中身だけを作り直す
+        fun fill() {
+        grid.removeAllViews()
         tabs.forEachIndexed { i, t ->
             val card = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(12,12,12,12) }
-            val head = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            val head = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val mark = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6); gravity = Gravity.CENTER_VERTICAL } }
             Favicons.into(mark, t.webView?.url ?: t.url)
             head.addView(mark)
             head.addView(android.widget.TextView(this).apply { text = (if (i==cur) "● " else "") + t.title.ifEmpty { t.url }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
-            head.addView(android.widget.TextView(this).apply { text = "×"; textSize = 22f; setPadding(24,0,8,0); setOnClickListener { d.dismiss(); closeTab(i) } })
+            head.addView(android.widget.TextView(this).apply { text = "×"; textSize = 32f; gravity = Gravity.CENTER; includeFontPadding = false; contentDescription = "タブを閉じる"; layoutParams = android.widget.LinearLayout.LayoutParams(dp(48), dp(48)); setOnClickListener {
+                val index = tabs.indexOf(t)
+                if (index >= 0) {
+                    // 最後の1件を閉じた時は、新しいタブが開くので一覧も閉じる
+                    val last = tabs.size == 1
+                    closeTab(index)
+                    if (last) d.dismiss() else fill()
+                }
+            } })
             card.addView(head)
             val img = android.widget.ImageView(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 560); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
             try { val wv=t.webView; if (wv!=null && wv.width>0) { val bmp=android.graphics.Bitmap.createBitmap(wv.width, wv.height, android.graphics.Bitmap.Config.ARGB_8888); wv.draw(android.graphics.Canvas(bmp)); img.setImageBitmap(bmp) } } catch (_: Exception) {}
             card.addView(img)
-            card.setOnClickListener { d.dismiss(); selectTab(i) }
+            card.setOnClickListener { d.dismiss(); selectTab(tabs.indexOf(t)) }
             card.layoutParams = android.widget.GridLayout.LayoutParams().apply { width = 0; columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f) }; grid.addView(card)
         }
+        }
+        fill()
         d = AlertDialog.Builder(this).setTitle("タブ").setView(scroll)
             .setPositiveButton("新しいタブ") { _, _ -> openNewTab(Prefs.homepage) }
             .setNegativeButton("閉じる", null).create()
